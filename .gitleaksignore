@@ -1,0 +1,6 @@
+# Verified false positives in historical commits (not real secrets):
+# - src/services/storage.ts: localStorage key constants ('jb_fitness_athlete_v1', 'jb_fitness_strava_v1')
+# - netlify/__tests__/functions.test.mjs: unit test mock access token ('garmin-jwt-bearer-1')
+a11960f598a8ded581384c85b660434c2f69a969:src/services/storage.ts:generic-api-key:4
+a11960f598a8ded581384c85b660434c2f69a969:src/services/storage.ts:generic-api-key:5
+af9e02d737cad6eeabb02a696dddac70b965b60e:netlify/__tests__/functions.test.mjs:generic-api-key:217
