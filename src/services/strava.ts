@@ -96,32 +96,29 @@ async function postStravaTokenRequest(body: Record<string, string>): Promise<Str
 }
 
 const STRAVA_OAUTH_STATE_STORAGE_KEY = 'jb_fitness_strava_oauth_state_v1';
-const LEGACY_STRAVA_OAUTH_STATE = 'jb_fitness_strava_oauth';
+const STRAVA_OAUTH_STATE_RE = /^[a-f0-9]{32}$/;
 
 function generateStravaOAuthState(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const nonce = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   try {
-    const bytes = new Uint8Array(16);
-    crypto.getRandomValues(bytes);
-    const nonce = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
     window.sessionStorage.setItem(STRAVA_OAUTH_STATE_STORAGE_KEY, nonce);
-    return nonce;
   } catch {
-    return LEGACY_STRAVA_OAUTH_STATE;
+    // If sessionStorage is unavailable, consumeAndVerifyStravaOAuthState fails closed.
   }
+  return nonce;
 }
 
 export function consumeAndVerifyStravaOAuthState(receivedState: string | null): boolean {
-  if (!receivedState) return false;
+  if (!receivedState || !STRAVA_OAUTH_STATE_RE.test(receivedState)) return false;
   try {
     const expected = window.sessionStorage.getItem(STRAVA_OAUTH_STATE_STORAGE_KEY);
     window.sessionStorage.removeItem(STRAVA_OAUTH_STATE_STORAGE_KEY);
-    if (expected) {
-      return receivedState === expected;
-    }
+    return Boolean(expected && receivedState === expected);
   } catch {
-    // sessionStorage unavailable
+    return false;
   }
-  return receivedState === LEGACY_STRAVA_OAUTH_STATE;
 }
 
 export function buildStravaAuthorizeUrl(clientId: string): string {

@@ -1,10 +1,23 @@
 const STRAVA_TOKEN_URL = 'https://www.strava.com/oauth/token';
+const UPSTREAM_TIMEOUT_MS = 15_000;
 
 const JSON_SECURITY_HEADERS = {
   'Content-Type': 'application/json',
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
 };
+
+function parseJsonObjectBody(rawBody) {
+  try {
+    const parsed = JSON.parse(rawBody || '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 export async function handler(event) {
   if (event.httpMethod === 'GET') {
@@ -25,8 +38,16 @@ export async function handler(event) {
     };
   }
 
+  const payload = parseJsonObjectBody(event.body);
+  if (!payload) {
+    return {
+      statusCode: 400,
+      headers: JSON_SECURITY_HEADERS,
+      body: JSON.stringify({ error: 'Invalid JSON request body.' }),
+    };
+  }
+
   try {
-    const payload = JSON.parse(event.body || '{}');
     const serverClientId = (
       process.env.STRAVA_CLIENT_ID ||
       process.env.VITE_STRAVA_CLIENT_ID ||
@@ -82,6 +103,7 @@ export async function handler(event) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
 
     const text = await upstream.text();

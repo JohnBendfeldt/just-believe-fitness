@@ -71,13 +71,18 @@ function findChromiumExecutable() {
 
 function startStaticServer(rootDir) {
   return new Promise((resolve, reject) => {
+    const resolvedRoot = path.resolve(rootDir);
     const server = http.createServer((req, res) => {
       const reqPath = (req.url || '/').split('?')[0];
       const normalized = path.normalize(reqPath).replace(/^(\.\.(\/|\\|$))+/, '');
-      let filePath = path.join(rootDir, normalized === '/' ? 'index.html' : normalized);
+      let filePath = path.resolve(resolvedRoot, normalized === '/' ? 'index.html' : normalized.replace(/^[/\\]+/, ''));
 
-      if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-        filePath = path.join(rootDir, 'index.html');
+      if (
+        (filePath !== resolvedRoot && !filePath.startsWith(resolvedRoot + path.sep)) ||
+        !fs.existsSync(filePath) ||
+        fs.statSync(filePath).isDirectory()
+      ) {
+        filePath = path.join(resolvedRoot, 'index.html');
       }
 
       const ext = path.extname(filePath).toLowerCase();
