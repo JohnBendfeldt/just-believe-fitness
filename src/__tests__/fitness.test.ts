@@ -529,11 +529,20 @@ describe('Fullscreen & YouTube Utilities', () => {
     expect(
       buildYouTubeEmbedSrc('https://www.youtube.com/playlist?list=PL1234567890ABCDEF')
     ).toContain('videoseries?list=PL1234567890ABCDEF');
+    expect(buildYouTubeEmbedSrc('https://m.youtube.com/watch?v=BHACKCNDMW8')).toContain(
+      'youtube.com/embed/BHACKCNDMW8'
+    );
+    expect(buildYouTubeEmbedSrc('https://www.youtube-nocookie.com/embed/BHACKCNDMW8')).toContain(
+      'youtube.com/embed/BHACKCNDMW8'
+    );
     expect(buildYouTubeEmbedSrc('')).toBeNull();
     expect(buildYouTubeEmbedSrc('not-a-valid-url')).toBeNull();
     expect(buildYouTubeEmbedSrc('https://www.youtube.com/watch?v=../../evil')).toBeNull();
     expect(buildYouTubeEmbedSrc('https://youtu.be/bad?param=1')).toBeNull();
     expect(buildYouTubeEmbedSrc('https://www.youtube.com/playlist?list=<script>')).toBeNull();
+    expect(buildYouTubeEmbedSrc('https://evil-youtu.be.example.com/BHACKCNDMW8')).toBeNull();
+    expect(buildYouTubeEmbedSrc('https://evil.example.com/watch?v=BHACKCNDMW8')).toBeNull();
+    expect(buildYouTubeEmbedSrc('javascript://youtu.be/BHACKCNDMW8')).toBeNull();
   });
 });
 

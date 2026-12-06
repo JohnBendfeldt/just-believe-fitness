@@ -707,4 +707,73 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
       ftpWatts: 245, // 245W from cycling FIT zones_target (NOT 380W from run!)
     });
   });
+
+  it('hardens serverless endpoints against malformed JSON, unsafe filenames, control characters, and invalid activity IDs', async () => {
+    const badStravaJson = await stravaHandler({ httpMethod: 'POST', body: '{bad-json' });
+    expect(badStravaJson.statusCode).toBe(400);
+
+    const nullStravaBody = await stravaHandler({ httpMethod: 'POST', body: 'null' });
+    expect(nullStravaBody.statusCode).toBe(400);
+
+    const badGarminJson = await garminHandler({ httpMethod: 'POST', body: '{bad-json' });
+    expect(badGarminJson.statusCode).toBe(400);
+
+    const arrayGarminBody = await garminHandler({ httpMethod: 'POST', body: '[]' });
+    expect(arrayGarminBody.statusCode).toBe(400);
+
+    const badKeyResp = await garminHandler({
+      httpMethod: 'POST',
+      body: JSON.stringify({
+        action: 'personal_api_sync',
+        apiKey: 'bad\r\nX-Injected: 1',
+      }),
+    });
+    expect(badKeyResp.statusCode).toBe(400);
+
+    const badTcxType = await garminHandler({
+      httpMethod: 'POST',
+      body: JSON.stringify({
+        action: 'upload',
+        tokens: mockState.tokens,
+        tcxXml: { not: 'a-string' },
+      }),
+    });
+    expect(badTcxType.statusCode).toBe(400);
+
+    const unsafeFilenameResp = await garminHandler({
+      httpMethod: 'POST',
+      body: JSON.stringify({
+        action: 'upload',
+        tokens: mockState.tokens,
+        tcxXml: '<TrainingCenterDatabase/>',
+        filename: '../../evil\r\nheader.tcx',
+        uploadMode: 'import',
+      }),
+    });
+    expect(unsafeFilenameResp.statusCode).toBe(200);
+    const importCall = mockState.calls.find((c) => c.method === 'importActivity');
+    expect(importCall?.filename).toMatch(/^jbf-ride-\d+\.tcx$/);
+
+    const badActivityIdResp = await garminHandler({
+      httpMethod: 'POST',
+      body: JSON.stringify({
+        action: 'update_meta',
+        tokens: mockState.tokens,
+        activityId: '../990011',
+        title: 'Injected Path',
+      }),
+    });
+    expect(badActivityIdResp.statusCode).toBe(400);
+
+    const negativeActivityIdResp = await garminHandler({
+      httpMethod: 'POST',
+      body: JSON.stringify({
+        action: 'update_meta',
+        tokens: mockState.tokens,
+        activityId: -1,
+        title: 'Negative ID',
+      }),
+    });
+    expect(negativeActivityIdResp.statusCode).toBe(400);
+  });
 });

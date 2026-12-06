@@ -1,5 +1,14 @@
 const SAFE_YT_VIDEO_ID = /^[a-zA-Z0-9_-]{11}$/;
 const SAFE_YT_LIST_ID = /^[a-zA-Z0-9_-]{2,128}$/;
+const ALLOWED_YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com',
+]);
+const ALLOWED_YOUTU_BE_HOSTS = new Set(['youtu.be', 'www.youtu.be']);
 
 export function buildYouTubeEmbedSrc(rawInput: string): string | null {
   const input = rawInput.trim();
@@ -11,12 +20,21 @@ export function buildYouTubeEmbedSrc(rawInput: string): string | null {
   }
 
   try {
-    const url = new URL(input.startsWith('http') ? input : `https://${input}`);
+    const url = new URL(/^https?:\/\//i.test(input) ? input : `https://${input}`);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+      return null;
+    }
+    const hostname = url.hostname.toLowerCase();
+    const isShortHost = ALLOWED_YOUTU_BE_HOSTS.has(hostname);
+    if (!isShortHost && !ALLOWED_YOUTUBE_HOSTS.has(hostname)) {
+      return null;
+    }
+
     const rawListId = url.searchParams.get('list');
     const listId = rawListId && SAFE_YT_LIST_ID.test(rawListId) ? rawListId : null;
     let rawVideoId = url.searchParams.get('v');
 
-    if (!rawVideoId && url.hostname.includes('youtu.be')) {
+    if (!rawVideoId && isShortHost) {
       rawVideoId = url.pathname.replace(/^\//, '').split('/')[0] || null;
     }
     if (!rawVideoId && url.pathname.includes('/shorts/')) {

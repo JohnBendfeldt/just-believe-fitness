@@ -9,6 +9,48 @@ import {
 const PERSONAL_API_BASE = 'https://personal.connectapi.garmin.com';
 const MAX_FIT_ARCHIVE_BYTES = 5 * 1024 * 1024;
 const MAX_FIT_UNCOMPRESSED_BYTES = 15 * 1024 * 1024;
+const MAX_TCX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const UPSTREAM_TIMEOUT_MS = 15_000;
+const SAFE_TCX_FILENAME_RE = /^[a-zA-Z0-9._-]{1,120}\.tcx$/;
+const SAFE_API_KEY_RE = /^[!-~]+$/;
+const POSITIVE_ACTIVITY_ID_RE = /^[1-9]\d{0,19}$/;
+
+function parseJsonObjectBody(rawBody) {
+  try {
+    const parsed = JSON.parse(rawBody || '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function parsePositiveActivityId(raw) {
+  if (typeof raw === 'number') {
+    return Number.isSafeInteger(raw) && raw > 0 ? raw : null;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (POSITIVE_ACTIVITY_ID_RE.test(trimmed)) {
+      const parsed = Number(trimmed);
+      return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : trimmed;
+    }
+  }
+  return null;
+}
+
+function sanitizeTcxFilename(filename) {
+  if (
+    typeof filename === 'string' &&
+    SAFE_TCX_FILENAME_RE.test(filename) &&
+    !filename.includes('..')
+  ) {
+    return filename;
+  }
+  return `jbf-ride-${Date.now()}.tcx`;
+}
 
 function jsonResponse(statusCode, payload) {
   return {
@@ -105,6 +147,7 @@ async function fetchPersonalApiJson(path, bearerToken) {
       Authorization: `Bearer ${bearerToken}`,
       Accept: 'application/json',
     },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
   if (resp.status === 406) {
     resp = await fetch(`${PERSONAL_API_BASE}${path}`, {
@@ -113,6 +156,7 @@ async function fetchPersonalApiJson(path, bearerToken) {
         Authorization: `Bearer ${bearerToken}`,
         Accept: '*/*',
       },
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
   }
   if (!resp.ok || resp.status === 204) return null;
@@ -132,6 +176,7 @@ async function fetchPersonalApiBinary(path, bearerToken) {
       Authorization: `Bearer ${bearerToken}`,
       Accept: 'application/octet-stream, application/zip, */*',
     },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
   if (!resp.ok || resp.status === 204) return null;
   const contentLength = Number(resp.headers?.get?.('content-length'));
@@ -409,7 +454,11 @@ export function extractFitBytesFromArchive(rawBytes) {
   if (dataEnd > buf.length) return null;
 
   const compressed = buf.subarray(dataStart, dataEnd);
-  if (chosenEntry.method === 0) return compressed;
+  if (chosenEntry.method === 0) {
+    return compressed.length >= 14 && compressed.subarray(8, 12).toString('ascii') === '.FIT'
+      ? compressed
+      : null;
+  }
   if (chosenEntry.method === 8) {
     try {
       const inflated = inflateRawSync(compressed, { maxOutputLength: MAX_FIT_UNCOMPRESSED_BYTES });
@@ -791,8 +840,12 @@ export async function handler(event) {
     return jsonResponse(405, { error: 'Method Not Allowed' });
   }
 
+  const payload = parseJsonObjectBody(event.body);
+  if (!payload) {
+    return jsonResponse(400, { error: 'Invalid JSON request body.' });
+  }
+
   try {
-    const payload = JSON.parse(event.body || '{}');
     const action = payload.action;
 
     if (action === 'login') {
@@ -913,6 +966,11 @@ export async function handler(event) {
           error: 'Enter your Garmin Personal API Key (GCDC_...).',
         });
       }
+      if (!SAFE_API_KEY_RE.test(apiKey)) {
+        return jsonResponse(400, {
+          error: 'Invalid Garmin Personal API Key format.',
+        });
+      }
 
       const tokenResp = await fetch(
         `${PERSONAL_API_BASE}/personalapitoken-service/personal-api/personal-api-key/token`,
@@ -922,6 +980,7 @@ export async function handler(event) {
             Authorization: `ApiKey ${apiKey}`,
             Accept: 'application/json, text/plain, */*',
           },
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         }
       );
 
@@ -986,7 +1045,12 @@ export async function handler(event) {
         ...(Array.isArray(rawCyclingActivities) ? rawCyclingActivities : []),
         ...recentActivityList.filter((a) => isCyclingActivity(a)),
       ]) {
-        if (!act || typeof act.activityId !== 'number' || seenCyclingIds.has(act.activityId)) {
+        if (
+          !act ||
+          !Number.isSafeInteger(act.activityId) ||
+          act.activityId <= 0 ||
+          seenCyclingIds.has(act.activityId)
+        ) {
           continue;
         }
         seenCyclingIds.add(act.activityId);
@@ -1042,7 +1106,8 @@ export async function handler(event) {
         const addFitCandidate = (act, allowFtp) => {
           if (
             !act ||
-            typeof act.activityId !== 'number' ||
+            !Number.isSafeInteger(act.activityId) ||
+            act.activityId <= 0 ||
             act.manualActivity ||
             act.isManualActivity ||
             seenFitIds.has(act.activityId)
@@ -1064,7 +1129,8 @@ export async function handler(event) {
           const latestNonCycling = recentActivityList.find(
             (a) =>
               a &&
-              typeof a.activityId === 'number' &&
+              Number.isSafeInteger(a.activityId) &&
+              a.activityId > 0 &&
               !a.manualActivity &&
               !a.isManualActivity &&
               !isCyclingActivity(a)
@@ -1140,8 +1206,11 @@ export async function handler(event) {
     if (action === 'upload') {
       const { tokens, tcxXml, filename, title, description, uploadMode, startedAtIso } = payload;
 
-      if (!tcxXml) {
+      if (typeof tcxXml !== 'string' || !tcxXml.trim()) {
         return jsonResponse(400, { error: 'Missing TCX workout payload.' });
+      }
+      if (Buffer.byteLength(tcxXml, 'utf8') > MAX_TCX_UPLOAD_BYTES) {
+        return jsonResponse(413, { error: 'TCX workout payload exceeds maximum allowed size.' });
       }
 
       const { getCurrent, store } = createMemoryBackedStore(tokens || null);
@@ -1155,10 +1224,7 @@ export async function handler(event) {
       }
 
       const garmin = new Garmin(client);
-      const safeName =
-        typeof filename === 'string' && filename.endsWith('.tcx')
-          ? filename
-          : `jbf-ride-${Date.now()}.tcx`;
+      const safeName = sanitizeTcxFilename(filename);
       const blob = new Blob([tcxXml], { type: 'application/vnd.garmin.tcx+xml' });
 
       // 'import' avoids Garmin auto-forwarding a duplicate to Strava when pushing to both!
@@ -1221,8 +1287,9 @@ export async function handler(event) {
 
     if (action === 'update_meta') {
       const { tokens, activityId, title, description } = payload;
-      if (!activityId) {
-        return jsonResponse(400, { error: 'Missing Garmin activityId.' });
+      const validActivityId = parsePositiveActivityId(activityId);
+      if (!validActivityId) {
+        return jsonResponse(400, { error: 'Missing or invalid Garmin activityId.' });
       }
       const { getCurrent, store } = createMemoryBackedStore(tokens || null);
       const client = new GarminClient({ tokenStore: store, loginDelayMs: 0 });
@@ -1230,9 +1297,9 @@ export async function handler(event) {
         return jsonResponse(401, { error: 'Garmin session expired. Please reconnect Garmin.' });
       }
       const garmin = new Garmin(client);
-      if (title) await garmin.setActivityName(activityId, String(title));
+      if (title) await garmin.setActivityName(validActivityId, String(title));
       if (description !== undefined) {
-        await garmin.setActivityDescription(activityId, String(description));
+        await garmin.setActivityDescription(validActivityId, String(description));
       }
       return jsonResponse(200, {
         ok: true,

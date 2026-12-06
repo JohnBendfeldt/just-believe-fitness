@@ -26,6 +26,9 @@ describe('Strava OAuth, Auto-Refresh, .FIT Upload & Remote Metadata Sync', () =>
   });
 
   it('builds Strava authorize URL with activity:write scope, verifies CSRF state nonce, and formats custom ride notes', () => {
+    // Reject forged or legacy static OAuth state when no sessionStorage nonce is present
+    expect(consumeAndVerifyStravaOAuthState('jb_fitness_strava_oauth')).toBe(false);
+
     const url = buildStravaAuthorizeUrl('98765');
     expect(url).toContain('client_id=98765');
     expect(url).toContain('activity%3Awrite');
@@ -33,11 +36,13 @@ describe('Strava OAuth, Auto-Refresh, .FIT Upload & Remote Metadata Sync', () =>
     const issuedState = parsedAuthUrl.searchParams.get('state');
     expect(issuedState).toMatch(/^[a-f0-9]{32}$/);
     expect(consumeAndVerifyStravaOAuthState('forged-state')).toBe(false);
+    expect(consumeAndVerifyStravaOAuthState('jb_fitness_strava_oauth')).toBe(false);
     const url2 = buildStravaAuthorizeUrl('98765');
     const issuedState2 = new URL(url2).searchParams.get('state');
     expect(consumeAndVerifyStravaOAuthState(issuedState2)).toBe(true);
-    // Replay of consumed state must fail
+    // Replay of consumed state and legacy static state must fail
     expect(consumeAndVerifyStravaOAuthState(issuedState2)).toBe(false);
+    expect(consumeAndVerifyStravaOAuthState('jb_fitness_strava_oauth')).toBe(false);
 
     const rideWithNotes = makeSampleRide({ notes: 'Loved the climb block!' });
     const desc = buildRideSummaryDescription(rideWithNotes);
