@@ -1366,4 +1366,46 @@ describe('FTMS Treadmill (0x2ACD), FTMS Rower (0x2AD1) & BLE Running Footpod (0x
 
     conn.disconnect();
   });
+
+  it('scopes BLE Running Speed & Cadence (0x1814) and footpod prefixes to Run mode so Garmin watches stay out of the Bike picker', async () => {
+    const requestDevice = vi.fn(async () => {
+      const cancelErr = new Error('User cancelled the requestDevice() chooser.');
+      cancelErr.name = 'NotFoundError';
+      throw cancelErr;
+    });
+
+    Object.defineProperty(navigator, 'bluetooth', {
+      configurable: true,
+      value: { requestDevice },
+    });
+
+    const conn = new EchelonBikeConnection({
+      onReading: () => {},
+      onStatusChange: () => {},
+    });
+
+    type ScanFilter = { services?: BluetoothServiceUUID[]; namePrefix?: string };
+    type ReqOpts = { filters?: ScanFilter[]; optionalServices?: BluetoothServiceUUID[] };
+
+    await expect(conn.requestAndConnect({ preferredSport: 'cycling' })).rejects.toThrow();
+    const bikeOpts = (requestDevice.mock.calls[0] as unknown[] | undefined)?.[0] as ReqOpts;
+    expect(
+      bikeOpts.filters?.some((f) => f.services?.includes(RUNNING_SPEED_CADENCE_SERVICE))
+    ).toBe(false);
+    expect(bikeOpts.filters?.some((f) => f.namePrefix === 'Stryd')).toBe(false);
+    expect(bikeOpts.filters?.some((f) => f.services?.includes(FTMS_SERVICE))).toBe(true);
+
+    await expect(conn.requestAndConnect({ preferredSport: 'rowing' })).rejects.toThrow();
+    const rowOpts = (requestDevice.mock.calls[1] as unknown[] | undefined)?.[0] as ReqOpts;
+    expect(
+      rowOpts.filters?.some((f) => f.services?.includes(RUNNING_SPEED_CADENCE_SERVICE))
+    ).toBe(false);
+
+    await expect(conn.requestAndConnect({ preferredSport: 'running' })).rejects.toThrow();
+    const runOpts = (requestDevice.mock.calls[2] as unknown[] | undefined)?.[0] as ReqOpts;
+    expect(
+      runOpts.filters?.some((f) => f.services?.includes(RUNNING_SPEED_CADENCE_SERVICE))
+    ).toBe(true);
+    expect(runOpts.filters?.some((f) => f.namePrefix === 'Stryd')).toBe(true);
+  });
 });

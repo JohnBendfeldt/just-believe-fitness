@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   Camera,
   Check,
+  Copy,
   Download,
   Image as ImageIcon,
   Share2,
@@ -21,17 +22,20 @@ import {
   renderRideShareCanvas,
   type ShareOverlayStyle,
 } from '../services/shareCardRenderer';
+import { buildRideSummaryDescription, normalizeRideTitle } from '../services/tcxExporter';
 
 interface RidePhotoStudioProps {
   ride: SavedRide;
   onSaveRideMeta: (updatedRide: SavedRide) => Promise<void> | void;
   onSyncRemoteMeta?: (updatedRide: SavedRide) => Promise<void> | void;
+  onNotify?: (msg: string) => void;
 }
 
 export function RidePhotoStudio({
   ride,
   onSaveRideMeta,
   onSyncRemoteMeta,
+  onNotify,
 }: RidePhotoStudioProps) {
   const [title, setTitle] = useState<string>(ride.title);
   const [notes, setNotes] = useState<string>(ride.notes || '');
@@ -39,6 +43,7 @@ export function RidePhotoStudio({
   const [photoImg, setPhotoImg] = useState<HTMLImageElement | null>(null);
   const [metaSavedTick, setMetaSavedTick] = useState<boolean>(false);
   const [sharingBusy, setSharingBusy] = useState<boolean>(false);
+  const [copiedField, setCopiedField] = useState<'title' | 'description' | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rearCamInputRef = useRef<HTMLInputElement | null>(null);
@@ -148,6 +153,51 @@ export function RidePhotoStudio({
   };
 
   const hasRemoteSync = Boolean(ride.stravaActivityId || ride.garminActivityId);
+  const effectiveTitle = normalizeRideTitle(title.trim() || ride.title);
+  const formattedDescription = buildRideSummaryDescription({
+    ...ride,
+    title: effectiveTitle,
+    notes: notes.trim() || undefined,
+  });
+
+  const copyTextToClipboard = async (text: string, field: 'title' | 'description') => {
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      setCopiedField(field);
+      window.setTimeout(() => {
+        setCopiedField((curr) => (curr === field ? null : curr));
+      }, 2000);
+    } else {
+      onNotify?.('Tap the text box to select and copy manually.');
+    }
+
+    void commitMetaChanges(false);
+  };
 
   return (
     <div className="photo-studio-box">
@@ -195,6 +245,42 @@ export function RidePhotoStudio({
             )}
           </div>
         )}
+      </div>
+
+      {/* Live Copy-and-Paste Block for Manual Strava / Garmin .FIT Uploads */}
+      <div className="copy-summary-box" id={`ride-copy-summary-${ride.id}`}>
+        <div className="copy-summary-head">
+          <span className="copy-summary-label">Copy for Strava / Garmin Manual Upload</span>
+          <div className="copy-summary-actions">
+            <button
+              type="button"
+              id="copy-ride-title-btn"
+              className="btn btn-sm"
+              onClick={() => void copyTextToClipboard(effectiveTitle, 'title')}
+            >
+              {copiedField === 'title' ? <Check size={13} /> : <Copy size={13} />}
+              {copiedField === 'title' ? 'Title Copied' : 'Copy Title'}
+            </button>
+            <button
+              type="button"
+              id="copy-ride-description-btn"
+              className="btn btn-sm btn-primary"
+              onClick={() => void copyTextToClipboard(formattedDescription, 'description')}
+            >
+              {copiedField === 'description' ? <Check size={13} /> : <Copy size={13} />}
+              {copiedField === 'description' ? 'Copied!' : 'Copy Description'}
+            </button>
+          </div>
+        </div>
+        <textarea
+          id="ride-description-copy-preview"
+          className="copy-summary-preview"
+          readOnly
+          rows={notes.trim() ? 4 : 3}
+          value={formattedDescription}
+          aria-label="Formatted workout description for manual upload"
+          onFocus={(e) => e.currentTarget.select()}
+        />
       </div>
 
       {/* Photo & Stat Overlay Studio */}

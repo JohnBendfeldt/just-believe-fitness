@@ -69,10 +69,6 @@ const COMMON_BIKE_NAME_PREFIXES = [
   'NoblePro',
   'Assault',
   'Tread',
-  'Stryd',
-  'Runn',
-  'RUNN',
-  'RunPod',
   'RENPHO',
   'Zycle',
   'Joroto',
@@ -91,6 +87,8 @@ const COMMON_BIKE_NAME_PREFIXES = [
   'Magene',
   'Coospo',
 ];
+
+const COMMON_RUNNING_POD_NAME_PREFIXES = ['Stryd', 'Runn', 'RUNN', 'RunPod'];
 
 export type BikeProtocolKind =
   | 'echelon'
@@ -1069,6 +1067,7 @@ export class EchelonBikeConnection {
     ];
 
     try {
+      const includeRunningSensors = options?.preferredSport === 'running';
       const device = options?.acceptAllDevices
         ? await requestBleDevice({
             acceptAllDevices: true,
@@ -1081,8 +1080,11 @@ export class EchelonBikeConnection {
               { services: [FTMS_SERVICE] },
               { services: [CYCLING_POWER_SERVICE] },
               { services: [CYCLING_SPEED_CADENCE_SERVICE] },
-              { services: [RUNNING_SPEED_CADENCE_SERVICE] },
+              ...(includeRunningSensors ? [{ services: [RUNNING_SPEED_CADENCE_SERVICE] }] : []),
               ...COMMON_BIKE_NAME_PREFIXES.map((namePrefix) => ({ namePrefix })),
+              ...(includeRunningSensors
+                ? COMMON_RUNNING_POD_NAME_PREFIXES.map((namePrefix) => ({ namePrefix }))
+                : []),
             ],
             optionalServices,
           });

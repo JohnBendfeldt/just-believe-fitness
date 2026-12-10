@@ -450,11 +450,12 @@ describe('End-to-End Studio App Integration & Regression Suite', () => {
     fireEvent.click(document.getElementById('open-history-btn')!);
     expect(document.getElementById('history-strava-modal')).toBeInTheDocument();
 
-    // Verify Strava setup clearly requires personal API key, omits Netlify jargon, and exposes PNG icon + manual upload
+    // Verify Strava setup highlights free .FIT upload, requires personal API key with subscription, omits Netlify jargon, and exposes PNG icon + manual upload
     fireEvent.click(document.getElementById('toggle-strava-setup-btn')!);
     const stravaPanel = document.getElementById('strava-setup-panel');
     expect(stravaPanel).toBeInTheDocument();
-    expect(stravaPanel?.textContent).toContain('Use Your Own Free Personal API Key');
+    expect(stravaPanel?.textContent).toContain('Free on Any Strava Account: Upload Workouts via .FIT');
+    expect(stravaPanel?.textContent).toContain('Requires Strava Subscription');
     expect(stravaPanel?.textContent).not.toMatch(/netlify/i);
     const stravaConnectBtn = document.getElementById('authorize-strava-btn') as HTMLButtonElement;
     expect(stravaConnectBtn.disabled).toBe(true);
@@ -633,5 +634,134 @@ describe('End-to-End Studio App Integration & Regression Suite', () => {
     });
 
     vi.useRealTimers();
+  });
+
+  it('shows Strava Import instead of Push to Strava when disconnected and copies live-edited title & description', async () => {
+    const ride = makeSampleRide({
+      id: 'ride-manual-strava-1',
+      title: 'JBF 23-Min Signature Burn (23 min)',
+      notes: 'Steady Z2 recovery',
+      stravaActivityId: undefined,
+      garminActivityId: undefined,
+    });
+    await saveRideToDb(ride);
+
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    render(<App />);
+
+    fireEvent.click(document.getElementById('open-history-btn')!);
+    await waitFor(() => {
+      expect(document.getElementById('history-strava-modal')).toBeInTheDocument();
+      expect(screen.getAllByText('JBF 23-Min Signature Burn (23 min)').length).toBeGreaterThan(0);
+    });
+
+    // Open our specific ride in the hero summary card via its Photo button
+    const manualCard = screen
+      .getByText('JBF 23-Min Signature Burn (23 min)')
+      .closest('.history-ride-card') as HTMLElement;
+    expect(manualCard).not.toBeNull();
+    fireEvent.click(manualCard.querySelector('button[title*="Create stat overlay photo"]')!);
+
+    // When Strava is disconnected: no Push to Strava button, Strava Import link appears next to Garmin Import
+    expect(document.getElementById('push-highlighted-strava')).toBeNull();
+    const stravaImport = document.getElementById('open-strava-import-link') as HTMLAnchorElement | null;
+    expect(stravaImport).not.toBeNull();
+    expect(stravaImport?.getAttribute('href')).toBe('https://www.strava.com/upload/select');
+    expect(document.getElementById('open-garmin-import-link')).not.toBeNull();
+
+    // Live description preview updates as notes are edited
+    const preview = document.getElementById(
+      'ride-description-copy-preview'
+    ) as HTMLTextAreaElement;
+    expect(preview.value).toContain('Steady Z2 recovery');
+    expect(preview.value).toContain('Just Believe Fitness');
+    expect(preview.value).toContain('jbfit.studio');
+
+    const notesInput = screen.getByPlaceholderText(/Crushed the final All-Out/i);
+    fireEvent.change(notesInput, { target: { value: 'Easy rehab spin — knee felt good!' } });
+    expect(preview.value).toContain('Easy rehab spin — knee felt good!');
+
+    // Copy Title normalizes legacy prefix & suffix; Copy Description copies exact live text
+    await act(async () => {
+      fireEvent.click(document.getElementById('copy-ride-title-btn')!);
+    });
+    expect(writeText).toHaveBeenCalledWith('23-Min Signature Burn');
+
+    await act(async () => {
+      fireEvent.click(document.getElementById('copy-ride-description-btn')!);
+    });
+    expect(writeText).toHaveBeenLastCalledWith(preview.value);
+  });
+
+  it('surfaces inline Strava Import + Disconnect fallback when a connected Strava push fails with 403', async () => {
+    saveStravaConfig({
+      clientId: '1001',
+      clientSecret: 'sec-1001',
+      accessToken: 'expired-sub-token',
+      refreshToken: 'expired-sub-refresh',
+      expiresAtSec: Math.floor(Date.now() / 1000) + 7200,
+      athleteName: 'Studio Rider',
+    });
+
+    const ride = makeSampleRide({
+      id: 'ride-strava-403-1',
+      title: 'Recovery Spin',
+      stravaActivityId: undefined,
+    });
+    await saveRideToDb(ride);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === 'https://www.strava.com/api/v3/uploads') {
+        return new Response(JSON.stringify({ message: 'Forbidden' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+
+    render(<App />);
+
+    fireEvent.click(document.getElementById('open-history-btn')!);
+    await waitFor(() => {
+      expect(screen.getAllByText('Recovery Spin').length).toBeGreaterThan(0);
+    });
+
+    const recoveryCard = screen
+      .getByText('Recovery Spin')
+      .closest('.history-ride-card') as HTMLElement;
+    expect(recoveryCard).not.toBeNull();
+    fireEvent.click(recoveryCard.querySelector('button[title*="Create stat overlay photo"]')!);
+    const pushStravaBtn = document.getElementById('push-highlighted-strava');
+    expect(pushStravaBtn).not.toBeNull();
+
+    await act(async () => {
+      fireEvent.click(pushStravaBtn!);
+    });
+
+    // Inline error fallback appears with Strava Import link and Disconnect Strava button
+    await waitFor(() => {
+      const alertBox = document.querySelector('.strava-error-fallback');
+      expect(alertBox).not.toBeNull();
+      expect(alertBox?.textContent).toMatch(/active Strava subscription/i);
+      expect(alertBox?.querySelector('a[href="https://www.strava.com/upload/select"]')).not.toBeNull();
+    });
+
+    // Clicking Disconnect Strava clears the error banner and swaps Push to Strava into Strava Import
+    const alertBox = document.querySelector('.strava-error-fallback') as HTMLElement;
+    const disconnectBtn = alertBox.querySelector('button.btn-danger') as HTMLButtonElement;
+    expect(disconnectBtn).not.toBeNull();
+    fireEvent.click(disconnectBtn);
+
+    await waitFor(() => {
+      expect(document.querySelector('.strava-error-fallback')).toBeNull();
+      expect(document.getElementById('push-highlighted-strava')).toBeNull();
+      expect(document.getElementById('open-strava-import-link')).not.toBeNull();
+    });
   });
 });
