@@ -287,6 +287,47 @@ describe('Strava OAuth, Auto-Refresh, .FIT Upload & Remote Metadata Sync', () =>
 
     vi.useRealTimers();
   });
+
+  it('explains Strava subscription requirement and .FIT Strava Import fallback on 403/401 API errors', async () => {
+    saveStravaConfig({
+      clientId: '111',
+      clientSecret: '222',
+      accessToken: 'live-token',
+      refreshToken: 'live-refresh',
+      expiresAtSec: Math.floor(Date.now() / 1000) + 7200,
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: 'Forbidden', errors: [] }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    await expect(uploadRideToStrava(makeSampleRide())).rejects.toThrow(
+      /active Strava subscription.*strava\.com\/upload\/select/i
+    );
+
+    // Also applies when refreshing an expired token is rejected with 403
+    saveStravaConfig({
+      clientId: '111',
+      clientSecret: '222',
+      accessToken: 'expired-token',
+      refreshToken: 'live-refresh',
+      expiresAtSec: Math.floor(Date.now() / 1000) - 60,
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: 'Authorization Error' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    await expect(getValidStravaAccessToken()).rejects.toThrow(
+      /active Strava subscription.*strava\.com\/upload\/select/i
+    );
+  });
 });
 
 describe('Garmin Connect SSO, 2FA/MFA, Duplicate-Safe Import & Rolling Tokens', () => {

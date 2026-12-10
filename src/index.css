@@ -1696,6 +1696,22 @@ button {
   border-color: rgba(18, 185, 129, 0.24);
 }
 
+.strava-callout-box {
+  background: rgba(252, 76, 2, 0.09);
+  border-color: rgba(252, 76, 2, 0.28);
+}
+
+.strava-error-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(252, 76, 2, 0.12);
+  border: 1px solid rgba(252, 76, 2, 0.42);
+  color: var(--text-primary);
+}
+
 .fit-preset-card {
   flex-direction: row;
   flex-wrap: wrap;
@@ -1802,6 +1818,70 @@ button {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 10px;
+}
+
+.copy-summary-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--hairline);
+}
+
+.copy-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.copy-summary-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.copy-summary-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.copy-summary-preview {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.copy-summary-preview:focus {
+  outline: 1px solid var(--accent-orange);
+  border-color: var(--accent-orange);
+}
+
+@media (max-width: 520px) {
+  .copy-summary-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .copy-summary-actions .btn {
+    width: 100%;
+  }
 }
 
 .photo-studio-grid {

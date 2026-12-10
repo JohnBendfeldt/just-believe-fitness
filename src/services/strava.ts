@@ -39,9 +39,10 @@ function formatStravaTokenError(status: number, errText: string): string {
   const lower = errText.toLowerCase();
   if (lower.includes('limit of connected athletes') || lower.includes('connected athletes')) {
     return (
-      'This Strava API app has reached Strava’s connected-athlete limit. Create your own free ' +
-      'Personal API app at strava.com/settings/api and enter both your Client ID and Client ' +
-      'Secret in Strava Settings — or upload your .FIT/.TCX file manually at strava.com/upload/select.'
+      'This Strava API app has reached Strava’s connected-athlete limit. Create a ' +
+      'Personal API app at strava.com/settings/api (requires a Strava subscription) and enter ' +
+      'both your Client ID and Client Secret in Strava Settings — or upload your .FIT/.TCX ' +
+      'file for free at strava.com/upload/select.'
     );
   }
   if (lower.includes('client_secret') && lower.includes('invalid')) {
@@ -50,7 +51,26 @@ function formatStravaTokenError(status: number, errText: string): string {
       'copied from the same Personal API app at strava.com/settings/api.'
     );
   }
+  if (status === 401 || status === 403 || lower.includes('subscription')) {
+    return (
+      `Strava rejected API access (${status}). Strava requires an active Strava subscription for ` +
+      'Personal API apps — disconnect Strava and use .FIT + Strava Import ' +
+      '(strava.com/upload/select) for free.'
+    );
+  }
   return `Strava token request failed (${status}): ${errText}`;
+}
+
+function formatStravaApiError(status: number, errText: string, fallbackPrefix: string): string {
+  const lower = errText.toLowerCase();
+  if (status === 401 || status === 403 || lower.includes('subscription')) {
+    return (
+      `Strava rejected API access (${status}). Strava requires an active Strava subscription for ` +
+      'Personal API uploads — disconnect Strava and use .FIT + Strava Import ' +
+      '(strava.com/upload/select) for free.'
+    );
+  }
+  return `${fallbackPrefix} (${status}): ${errText}`;
 }
 
 async function postStravaTokenRequest(body: Record<string, string>): Promise<StravaTokenResponse> {
@@ -249,7 +269,7 @@ export async function uploadRideToStrava(
 
   if (!resp.ok) {
     const errText = await resp.text();
-    throw new Error(`Strava upload failed (${resp.status}): ${errText}`);
+    throw new Error(formatStravaApiError(resp.status, errText, 'Strava upload failed'));
   }
 
   const created = (await resp.json()) as StravaUploadStatusResponse;
@@ -294,6 +314,6 @@ export async function updateStravaActivityDetails(ride: SavedRide): Promise<void
   });
   if (!resp.ok) {
     const errText = await resp.text();
-    throw new Error(`Could not update Strava activity (${resp.status}): ${errText}`);
+    throw new Error(formatStravaApiError(resp.status, errText, 'Could not update Strava activity'));
   }
 }

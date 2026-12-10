@@ -223,9 +223,10 @@ export function DeviceConnectionModal({
               }}
             >
               <strong>Tip:</strong> Force-close other fitness apps so your machine&apos;s Bluetooth
-              channel is free. Connecting a treadmill, footpod, or rower automatically switches the
-              studio into <strong>Run</strong> or <strong>Row</strong> mode. On Concept2 PM5,
-              enable <em>More Options → Turn Wireless ON → Connect (FTMS)</em>.
+              channel is free. Connecting an FTMS treadmill or rower automatically switches the
+              studio into <strong>Run</strong> or <strong>Row</strong> mode; switch to{' '}
+              <strong>Run</strong> mode first to pair a BLE footpod or Garmin Virtual Run watch. On
+              Concept2 PM5, enable <em>More Options → Turn Wireless ON → Connect (FTMS)</em>.
             </p>
           </div>
           {telemetry.bikeConnected ? (
@@ -396,6 +397,8 @@ interface HistoryAndStravaModalProps {
   garminConfig: GarminConfig;
   uploadingRideId: string | null;
   uploadStatusText: string;
+  stravaUploadError?: { rideId: string; message: string } | null;
+  onClearStravaError?: () => void;
   onSaveStravaConfig: (next: StravaConfig) => void;
   onSaveGarminConfig: (next: GarminConfig) => void;
   onImportAthleteStats?: (imported: GarminImportedProfile) => void;
@@ -418,6 +421,8 @@ export function HistoryAndStravaModal({
   garminConfig,
   uploadingRideId,
   uploadStatusText,
+  stravaUploadError,
+  onClearStravaError,
   onSaveStravaConfig,
   onSaveGarminConfig,
   onImportAthleteStats,
@@ -504,6 +509,8 @@ export function HistoryAndStravaModal({
       clientId: clientId.trim(),
       clientSecret: clientSecret.trim(),
     });
+    onClearStravaError?.();
+    onNotify('Disconnected Strava. Use .FIT + Strava Import anytime for free.');
   };
 
   const handleDisconnectGarmin = () => {
@@ -637,7 +644,7 @@ export function HistoryAndStravaModal({
           </button>
         ) : null}
 
-        {/* Strava Button / View Link */}
+        {/* Strava Button / View Link (only shown when already synced or Strava OAuth is connected) */}
         {hasStrava ? (
           <a
             href={`https://www.strava.com/activities/${ride.stravaActivityId}`}
@@ -647,7 +654,7 @@ export function HistoryAndStravaModal({
           >
             <CheckCircle2 size={14} /> Strava <ExternalLink size={13} />
           </a>
-        ) : (
+        ) : isStravaConnected ? (
           <button
             type="button"
             id={isHero ? 'push-highlighted-strava' : undefined}
@@ -662,8 +669,47 @@ export function HistoryAndStravaModal({
                 ? 'Push to Strava'
                 : 'Strava'}
           </button>
-        )}
+        ) : null}
       </>
+    );
+  };
+
+  const renderStravaErrorFallback = (ride: SavedRide) => {
+    if (!stravaUploadError || stravaUploadError.rideId !== ride.id || ride.stravaActivityId) {
+      return null;
+    }
+    return (
+      <div className="strava-error-fallback" role="alert">
+        <p style={{ margin: 0, fontSize: '0.77rem', lineHeight: 1.45 }}>
+          {stravaUploadError.message}
+        </p>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => downloadRideFit(ride, fitPreset)}
+          >
+            <Download size={14} /> Download .FIT
+          </button>
+          <a
+            href="https://www.strava.com/upload/select"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-strava btn-sm"
+          >
+            Strava Import <ExternalLink size={13} />
+          </a>
+          {isStravaConnected && (
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={handleDisconnectStrava}
+            >
+              Disconnect Strava
+            </button>
+          )}
+        </div>
+      </div>
     );
   };
 
@@ -684,8 +730,8 @@ export function HistoryAndStravaModal({
                 : 'Workout History · Strava & Garmin'}
             </h2>
             <p className="modal-subtitle">
-              Snap a post-workout stat photo, sync directly to Strava, or download .FIT files to
-              upload to Garmin Connect.
+              Snap a post-workout stat photo, copy your formatted description, or upload .FIT files
+              to Garmin Connect &amp; Strava.
             </p>
           </div>
           <button type="button" className="btn btn-sm" id="close-history-modal" onClick={onClose}>
@@ -1026,6 +1072,19 @@ export function HistoryAndStravaModal({
                 </a>
               )}
 
+              {!isStravaConnected && !highlightedRide.stravaActivityId && (
+                <a
+                  href="https://www.strava.com/upload/select"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  id="open-strava-import-link"
+                  className="btn btn-strava"
+                  title="Open Strava Upload in your browser to import the downloaded .FIT file"
+                >
+                  Strava Import <ExternalLink size={14} />
+                </a>
+              )}
+
               <button
                 type="button"
                 id="download-highlighted-tcx"
@@ -1042,6 +1101,8 @@ export function HistoryAndStravaModal({
               </div>
             )}
 
+            {renderStravaErrorFallback(highlightedRide)}
+
             {/* Embedded Camera / Gallery + Stat Overlay Compositor & Title/Notes Editor */}
             {showPhotoStudio && (
               <RidePhotoStudio
@@ -1049,6 +1110,7 @@ export function HistoryAndStravaModal({
                 ride={highlightedRide}
                 onSaveRideMeta={onUpdateRideMeta}
                 onSyncRemoteMeta={onSyncRemoteMeta}
+                onNotify={onNotify}
               />
             )}
           </div>
@@ -1175,6 +1237,8 @@ export function HistoryAndStravaModal({
                       {uploadStatusText}
                     </div>
                   )}
+
+                  {highlightedRide?.id !== r.id && renderStravaErrorFallback(r)}
                 </div>
               );
             })
@@ -1196,7 +1260,7 @@ export function HistoryAndStravaModal({
                       Connected ({stravaConfig.athleteName || 'Authorized'})
                     </span>
                   ) : (
-                    <span style={{ color: 'var(--text-muted)' }}>Not Connected</span>
+                    <span style={{ color: '#fb923c' }}>Ready via .FIT Upload</span>
                   )}
                 </strong>
               </div>
@@ -1220,14 +1284,37 @@ export function HistoryAndStravaModal({
                   marginTop: '10px',
                 }}
               >
-                <div className="garmin-callout-box">
+                <div className="garmin-callout-box strava-callout-box">
                   <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#fb923c' }}>
-                    1-Click Strava Sync (Use Your Own Free Personal API Key)
+                    <ShieldCheck size={13} style={{ verticalAlign: '-2px', marginRight: '5px' }} />
+                    Free on Any Strava Account: Upload Workouts via .FIT
                   </div>
                   <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                    Strava caps shared free apps to a small number of connected athletes. Creating
-                    your own free Personal API app (~2 minutes, stored only in this browser) gives
-                    you reliable 1-click uploads with no shared-app limit:
+                    Tap <strong>.FIT</strong> on any workout above, copy your formatted description,
+                    and upload it directly to Strava — no subscription or API key needed. (If Garmin
+                    Connect is linked to Strava, importing to Garmin also forwards rides to Strava.)
+                  </p>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <a
+                      href="https://www.strava.com/upload/select"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      id="open-strava-manual-upload-link"
+                      className="btn btn-strava btn-sm"
+                    >
+                      Open Strava Upload <ExternalLink size={13} />
+                    </a>
+                  </div>
+                </div>
+
+                <div className="garmin-callout-box">
+                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#fb923c' }}>
+                    1-Click Strava Sync (Personal API Key · Requires Strava Subscription)
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                    Strava requires an active Strava subscription for Standard Tier Personal API
+                    apps (credentials stay only in this browser). If you have a subscription and
+                    want 1-click uploads:
                   </p>
                   <p style={{ margin: 0, fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
                     1. Open{' '}
@@ -1309,36 +1396,6 @@ export function HistoryAndStravaModal({
                       </span>
                     )}
                   </div>
-                </div>
-
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '10px',
-                    flexWrap: 'wrap',
-                    padding: '8px 10px',
-                    borderRadius: '8px',
-                    background: 'rgba(255, 255, 255, 0.03)',
-                    border: '1px solid var(--hairline)',
-                    fontSize: '0.75rem',
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  <span>
-                    <strong>Prefer no API setup?</strong> Tap <strong>.FIT</strong> or{' '}
-                    <strong>.TCX</strong> on any saved ride and upload it straight to Strava.
-                  </span>
-                  <a
-                    href="https://www.strava.com/upload/select"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    id="open-strava-manual-upload-link"
-                    className="btn btn-sm"
-                  >
-                    Open Strava Upload <ExternalLink size={13} />
-                  </a>
                 </div>
               </div>
             )}

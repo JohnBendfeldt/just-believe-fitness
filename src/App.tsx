@@ -360,6 +360,10 @@ export function App() {
   const [garminConfig, setGarminConfig] = useState<GarminConfig>(() => loadGarminConfig());
   const [uploadingRideId, setUploadingRideId] = useState<string | null>(null);
   const [uploadStatusText, setUploadStatusText] = useState<string>('');
+  const [stravaUploadError, setStravaUploadError] = useState<{
+    rideId: string;
+    message: string;
+  } | null>(null);
   const [audioEnabled, setAudioEnabled] = useState<boolean>(() => loadAudioCuesEnabled());
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [stopConfirmAction, setStopConfirmAction] = useState<'save' | 'discard' | null>(null);
@@ -1732,10 +1736,16 @@ export function App() {
       return;
     }
 
+    let isStravaPhase = false;
+    let garminUploadedInAttempt = false;
+    let updatedRide: SavedRide = ride;
     try {
       setUploadingRideId(ride.id);
+      if (wantsStrava) {
+        setStravaUploadError(null);
+      }
       const latestStored = (await listSavedRides()).find((r) => r.id === ride.id);
-      let updatedRide: SavedRide = { ...(latestStored ?? ride) };
+      updatedRide = { ...(latestStored ?? ride) };
       const uploadedTargets: string[] = [];
 
       if (wantsGarmin && !updatedRide.garminActivityId) {
@@ -1756,10 +1766,12 @@ export function App() {
           garminActivityId: garminId,
           garminUploadedAtIso: new Date().toISOString(),
         };
+        garminUploadedInAttempt = true;
         uploadedTargets.push('Garmin Connect');
       }
 
       if (wantsStrava && !updatedRide.stravaActivityId) {
+        isStravaPhase = true;
         setUploadStatusText('Uploading to Strava...');
         const { uploadId, activityId } = await uploadRideToStrava(updatedRide, setUploadStatusText);
         updatedRide = {
@@ -1780,7 +1792,16 @@ export function App() {
         showToast(`Workout pushed to ${uploadedTargets.join(' + ')}!`);
       }
     } catch (err: unknown) {
+      if (garminUploadedInAttempt) {
+        await saveRideToDb(updatedRide);
+        const nextList = await listSavedRides();
+        setSavedRides(nextList);
+        setHighlightedRide((prev) => (prev?.id === ride.id ? updatedRide : prev));
+      }
       const msg = err instanceof Error ? err.message : 'Cloud upload failed.';
+      if (isStravaPhase) {
+        setStravaUploadError({ rideId: ride.id, message: msg });
+      }
       showToast(msg);
     } finally {
       setUploadingRideId(null);
@@ -3609,9 +3630,12 @@ export function App() {
         garminConfig={garminConfig}
         uploadingRideId={uploadingRideId}
         uploadStatusText={uploadStatusText}
+        stravaUploadError={stravaUploadError}
+        onClearStravaError={() => setStravaUploadError(null)}
         onSaveStravaConfig={(next) => {
           setStravaConfig(next);
           saveStravaConfig(next);
+          setStravaUploadError(null);
         }}
         onSaveGarminConfig={(next) => {
           setGarminConfig(next);
@@ -3646,7 +3670,10 @@ export function App() {
           });
         }}
         onNotify={showToast}
-        onClose={() => setIsHistoryModalOpen(false)}
+        onClose={() => {
+          setStravaUploadError(null);
+          setIsHistoryModalOpen(false);
+        }}
       />
 
       <LegalAndPrivacyModal
