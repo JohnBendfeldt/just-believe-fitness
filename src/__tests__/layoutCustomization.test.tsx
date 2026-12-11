@@ -211,4 +211,55 @@ describe('Layout Personalization: Selectable Main Tiles, Reordering & Arrange Mo
     fireEvent.click(document.getElementById('toggle-youtube-btn')!);
     expect(document.querySelector('.studio-workspace.split-youtube')).not.toBeNull();
   });
+
+  it('renders Time in Power Zones exactly once in the DOM across Rings, Bars, and No-HR layouts', () => {
+    render(<App />);
+
+    // Default Rings layout: cockpit card renders Time in Zones, graph omits duplicate column
+    expect(document.getElementById('zone-time-card')).toBeInTheDocument();
+    expect(document.querySelector('.graph-zone-col')).toBeNull();
+    expect(document.querySelectorAll('.zone-dist-list')).toHaveLength(1);
+
+    // Bars mode: cockpit hides zones card, graph renders Time in Zones once
+    fireEvent.click(document.getElementById('gauge-mode-bars-btn')!);
+    expect(document.getElementById('zone-time-card')).toBeNull();
+    expect(document.querySelector('.graph-zone-col')).not.toBeNull();
+    expect(document.querySelectorAll('.zone-dist-list')).toHaveLength(1);
+
+    // Back to Rings + No Heart Rate preset (drops zones tile): graph renders Time in Zones once
+    fireEvent.click(document.getElementById('gauge-mode-rings-btn')!);
+    fireEvent.click(document.getElementById('customize-layout-btn')!);
+    fireEvent.click(document.getElementById('layout-preset-no-hr')!);
+    expect(document.getElementById('zone-time-card')).toBeNull();
+    expect(document.querySelector('.graph-zone-col')).not.toBeNull();
+    expect(document.querySelectorAll('.zone-dist-list')).toHaveLength(1);
+  });
+
+  it('shows compact dismissible BLE badge near Pair Sensors and highlights Simulate Ride CTA when Web Bluetooth is unavailable', () => {
+    sessionStorage.removeItem('jbf-ble-banner-dismissed');
+    render(<App />);
+
+    // No full-width top alert banner
+    expect(document.querySelector('.app-shell > [role="alert"]')).toBeNull();
+
+    // Compact badge lives right next to Pair Sensors inside .sensors-action-group
+    const sensorsGroup = document.querySelector('.sensors-action-group');
+    expect(sensorsGroup).not.toBeNull();
+    expect(sensorsGroup?.querySelector('#open-sensors-btn')).not.toBeNull();
+    expect(sensorsGroup?.querySelector('#ble-compat-badge')).not.toBeNull();
+
+    // Simulate Ride is promoted as primary CTA for unsupported browsers
+    const simBtn = document.getElementById('toggle-sim-quick-btn')!;
+    expect(simBtn.classList.contains('btn-primary')).toBe(true);
+    expect(simBtn.textContent).toContain('Simulate Ride');
+
+    // Dismissing the compact badge hides it and persists sessionStorage flag
+    fireEvent.click(document.getElementById('dismiss-ble-badge-btn')!);
+    expect(document.getElementById('ble-compat-badge')).toBeNull();
+    expect(sessionStorage.getItem('jbf-ble-banner-dismissed')).toBe('1');
+
+    // Clicking Simulate Ride activates live simulation immediately
+    fireEvent.click(simBtn);
+    expect(simBtn.textContent).toContain('Sim Live');
+  });
 });

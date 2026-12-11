@@ -376,6 +376,14 @@ async function auditLayout(page, label, opts = {}) {
       checkInViewportX(orderRows, 'layout-order-rows');
     }
 
+    // 9. Single Time in Zones DOM node invariant (never duplicated in cockpit + graph)
+    if (!focusModal || !isVisible(focusModal)) {
+      const zoneLists = document.querySelectorAll('.zone-dist-list');
+      if (zoneLists.length !== 1) {
+        errors.push(`Expected exactly 1 .zone-dist-list in DOM, found ${zoneLists.length}`);
+      }
+    }
+
     return {
       errors,
       visualMainTileOrder,
@@ -723,6 +731,45 @@ async function run() {
         await page.click('#close-focus-modal-btn');
         await page.waitForSelector('#focus-workout-modal', { state: 'detached' });
       }
+    }
+
+    // 7. Audit Unsupported-Bluetooth First-Visit UX (Safari/Firefox/iOS):
+    //    Compact dismissible badge near Pair Sensors + Simulate Ride primary CTA across all viewports
+    const noBleContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await noBleContext.addInitScript(() => {
+      try {
+        delete Navigator.prototype.bluetooth;
+      } catch {
+        // Fallback if non-configurable
+      }
+      try {
+        delete navigator.bluetooth;
+      } catch {
+        // Ignore
+      }
+    });
+    const noBlePage = await noBleContext.newPage();
+    noBlePage.on('pageerror', (err) => pageErrors.push(err.message));
+    try {
+      await noBlePage.goto(url, { waitUntil: 'networkidle' });
+      await noBlePage.waitForSelector('#ble-compat-badge');
+      for (const vp of VIEWPORTS) {
+        await noBlePage.setViewportSize({ width: vp.width, height: vp.height });
+        await noBlePage.waitForTimeout(100);
+        const simIsPrimary = await noBlePage.evaluate(() => {
+          const btn = document.getElementById('toggle-sim-quick-btn');
+          return Boolean(btn && btn.classList.contains('btn-primary') && btn.textContent?.includes('Simulate Ride'));
+        });
+        assert.equal(simIsPrimary, true, `no-ble @ ${vp.name}: expected Simulate Ride to be primary CTA`);
+        await auditLayout(noBlePage, `no-ble-first-visit @ ${vp.name}`, {
+          expectedTopbarActions: ['sensors', 'youtube', 'pip', 'simulate', 'history'],
+        });
+        passedChecks++;
+      }
+      await noBlePage.click('#dismiss-ble-badge-btn');
+      await noBlePage.waitForSelector('#ble-compat-badge', { state: 'detached' });
+    } finally {
+      await noBleContext.close();
     }
 
     assert.equal(

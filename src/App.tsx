@@ -321,20 +321,29 @@ export function App() {
   );
 
   useEffect(() => {
-    if (!isArrangingLayout) return;
     const syncViewport = () => {
-      setViewportDims({ width: window.innerWidth, height: window.innerHeight });
+      setViewportDims((prev) =>
+        prev.width === window.innerWidth && prev.height === window.innerHeight
+          ? prev
+          : { width: window.innerWidth, height: window.innerHeight }
+      );
     };
+    syncViewport();
+    window.addEventListener('resize', syncViewport);
+    return () => {
+      window.removeEventListener('resize', syncViewport);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isArrangingLayout) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isLayoutModalOpen) {
         setIsArrangingLayout(false);
       }
     };
-    syncViewport();
-    window.addEventListener('resize', syncViewport);
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.removeEventListener('resize', syncViewport);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [isArrangingLayout, isLayoutModalOpen]);
@@ -440,6 +449,16 @@ export function App() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  useEffect(() => {
+    if (legalDocTab === 'privacy') {
+      document.title = 'Privacy Policy · Just Believe Fitness';
+    } else if (legalDocTab === 'terms') {
+      document.title = 'Terms & Liability Release · Just Believe Fitness';
+    } else {
+      document.title = 'Just Believe Fitness · Free Indoor Cycling Studio for Echelon & FTMS Bikes';
+    }
+  }, [legalDocTab]);
 
   const handleOpenLegalDoc = useCallback((tab: LegalDocTab) => {
     setLegalDocTab(tab);
@@ -1948,13 +1967,6 @@ export function App() {
   const isStackedSplitTablet =
     ytLayoutMode === 'split' && viewportDims.width >= 600 && viewportDims.width <= 1080;
 
-  const renderedCockpitTiles: CockpitTileId[] =
-    gaugeMode === 'bars'
-      ? primaryGaugeOrder
-      : ytLayoutMode === 'split'
-        ? focusTileOrder
-        : layoutPrefs.tileOrder;
-
   const visibleCockpitTiles: CockpitTileId[] =
     gaugeMode === 'bars'
       ? primaryGaugeOrder
@@ -1964,12 +1976,17 @@ export function App() {
           ? focusTileOrder
           : layoutPrefs.tileOrder;
 
+  const renderedCockpitTiles: CockpitTileId[] = visibleCockpitTiles;
+
   const hasCockpitStats =
     gaugeMode === 'rings' && renderedCockpitTiles.includes('stats');
   const hasPortraitCockpitStats =
     gaugeMode === 'rings' && renderedCockpitTiles.slice(0, 4).includes('stats');
+  const hasVisibleCockpitZones = renderedCockpitTiles.includes('zones');
   const hasCockpitZones =
-    gaugeMode === 'rings' && ytLayoutMode !== 'split' && renderedCockpitTiles.includes('zones');
+    gaugeMode === 'rings' && ytLayoutMode !== 'split' && hasVisibleCockpitZones;
+  const isBleSupported = EchelonBikeConnection.isSupported();
+  const showBleCompatBadge = !isBleSupported && !bleBannerDismissed && !isArrangingLayout;
 
   const makeTileArrange = (tileId: CockpitTileId): TileArrangeBinding | undefined => {
     if (!isArrangingLayout) return undefined;
@@ -2136,42 +2153,6 @@ export function App() {
     <div
       className={`app-shell mode-${gaugeMode}${ytLayoutMode === 'split' ? ' yt-split' : ''}${isArrangingLayout ? ' arranging-layout' : ''}${hasCockpitStats ? ' has-cockpit-stats' : ''}${hasPortraitCockpitStats ? ' has-portrait-stats' : ''}${hasCockpitZones ? ' has-cockpit-zones' : ''}`}
     >
-      {!EchelonBikeConnection.isSupported() && !bleBannerDismissed && (
-        <div
-          role="alert"
-          style={{
-            background: 'rgba(249, 115, 22, 0.16)',
-            border: '1px solid rgba(249, 115, 22, 0.42)',
-            borderRadius: '10px',
-            padding: '10px 12px',
-            margin: '8px',
-            fontSize: '0.85rem',
-            display: 'flex',
-            gap: '10px',
-            alignItems: 'flex-start',
-          }}
-        >
-          <div style={{ flex: 1 }}>
-            <strong>Bluetooth isn&apos;t available in this browser.</strong>{' '}
-            {getBluetoothUnsupportedMessage()} You can still try everything with Simulate Ride.
-          </div>
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => {
-              setBleBannerDismissed(true);
-              try {
-                sessionStorage.setItem('jbf-ble-banner-dismissed', '1');
-              } catch {
-                /* ignore */
-              }
-            }}
-            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
-          >
-            ✕
-          </button>
-        </div>
-      )}
       {/* Top Studio Header + Athlete Stats Orientation Chip */}
       <header className="topbar">
         <div className="brand-lockup">
@@ -2250,13 +2231,14 @@ export function App() {
           {layoutPrefs.topbarActionOrder.map((actionId, idx) => {
             let btn: ReactNode;
             if (actionId === 'sensors') {
-              btn = (
+              const sensorsBtn = (
                 <button
-                  key="sensors"
+                  key={showBleCompatBadge ? undefined : 'sensors'}
                   type="button"
                   id="open-sensors-btn"
-                  data-action-id="sensors"
-                  className="btn btn-sm"
+                  data-action-id={showBleCompatBadge ? undefined : 'sensors'}
+                  className={`btn btn-sm${!isBleSupported ? ' btn-ble-muted' : ''}`}
+                  title={!isBleSupported ? getBluetoothUnsupportedMessage() : undefined}
                   onClick={() => {
                     if (!isArrangingLayout) setIsDeviceModalOpen(true);
                   }}
@@ -2279,6 +2261,49 @@ export function App() {
                       ? telemetry.hrName || 'HR Connected'
                       : 'Pair Sensors'}
                 </button>
+              );
+
+              btn = showBleCompatBadge ? (
+                <div
+                  key="sensors"
+                  className="sensors-action-group"
+                  data-action-id="sensors"
+                >
+                  {sensorsBtn}
+                  <span
+                    id="ble-compat-badge"
+                    className="ble-compat-badge"
+                    role="status"
+                    title={getBluetoothUnsupportedMessage()}
+                  >
+                    <button
+                      type="button"
+                      className="ble-compat-badge-trigger"
+                      onClick={() => setIsDeviceModalOpen(true)}
+                      aria-label={`Bluetooth unavailable in this browser. ${getBluetoothUnsupportedMessage()} Click for details.`}
+                    >
+                      {isIosDevice() ? 'iOS · Bluefy' : 'No Web BLE'}
+                    </button>
+                    <button
+                      type="button"
+                      id="dismiss-ble-badge-btn"
+                      className="ble-compat-badge-dismiss"
+                      aria-label="Dismiss Bluetooth compatibility notice"
+                      onClick={() => {
+                        setBleBannerDismissed(true);
+                        try {
+                          sessionStorage.setItem('jbf-ble-banner-dismissed', '1');
+                        } catch {
+                          /* ignore */
+                        }
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                </div>
+              ) : (
+                sensorsBtn
               );
             } else if (actionId === 'youtube') {
               btn = (
@@ -2320,14 +2345,26 @@ export function App() {
                   type="button"
                   id="toggle-sim-quick-btn"
                   data-action-id="simulate"
-                  className={`btn btn-sm ${telemetry.isSimulating ? 'btn-primary' : ''}`}
+                  className={`btn btn-sm ${
+                    telemetry.isSimulating || !isBleSupported ? 'btn-primary' : ''
+                  }${!isBleSupported && !telemetry.isSimulating ? ' btn-sim-cta' : ''}`}
+                  title={
+                    !isBleSupported
+                      ? 'Test the live 5-zone cockpit right now with simulated bike & heart rate telemetry'
+                      : undefined
+                  }
                   onClick={() => {
                     if (!isArrangingLayout) {
                       setTelemetry((prev) => ({ ...prev, isSimulating: !prev.isSimulating }));
                     }
                   }}
                 >
-                  {telemetry.isSimulating ? 'Sim Live' : 'Simulate'}
+                  {!isBleSupported && !telemetry.isSimulating && <Play size={13} />}
+                  {telemetry.isSimulating
+                    ? 'Sim Live'
+                    : !isBleSupported
+                      ? 'Simulate Ride'
+                      : 'Simulate'}
                 </button>
               );
             } else {
@@ -2505,7 +2542,9 @@ export function App() {
           <span className="effort-zone-title">
             {isAnySensorLive
               ? `ZONE ${headlineZone.zone} · ${headlineZone.stageLabel}`
-              : 'READY · PAIR OR START'}
+              : isBleSupported
+                ? 'READY · PAIR OR START'
+                : 'READY · TRY SIMULATE RIDE'}
           </span>
           <span className="effort-cue-meta">
             {activeSegmentInfo ? (
@@ -3420,6 +3459,7 @@ export function App() {
         hrZoneSeconds={hrZoneSeconds}
         powerZoneSeconds={powerZoneSeconds}
         hasHrStream={hasHrStream}
+        showZoneDistribution={!hasVisibleCockpitZones}
       />
 
       {/* Privacy-First Local-Only Studio Footer, Open-Source & Legal Links */}
@@ -3479,6 +3519,15 @@ export function App() {
             Terms &amp; Liability Release
           </button>
         </nav>
+        <p className="studio-footer-hardware" id="studio-footer-hardware">
+          <strong>Direct Bluetooth Hardware Support (Zero Subscription):</strong> Echelon bikes
+          (Connect Sport, EX-15, Prime, EX-3, EX-4s, EX-5, EX-7s, EX-8s, GT+), FTMS smart bikes
+          &amp; trainers (Schwinn IC4, Bowflex C6, Keiser M3i, Wahoo KICKR, Stages, Wattbike,
+          Concept2 BikeErg, Tacx, Zwift Ride, Yesoul, Merach, Domyos), FTMS treadmills &amp; BLE
+          footpods, Concept2 RowErg PM5 &amp; FTMS rowers, and universal Bluetooth heart rate
+          monitors (Garmin, Polar, Wahoo TICKR, WHOOP, Coospo) — with Strava upload and Garmin
+          Connect .FIT / .TCX sync.
+        </p>
       </footer>
 
       {/* Floating YouTube Mini-Player when switched to Corner PiP Mode */}

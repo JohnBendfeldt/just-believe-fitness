@@ -16,6 +16,8 @@ interface LiveZoneGraphProps {
   hrZoneSeconds: Record<ZoneId, number>;
   powerZoneSeconds: Record<ZoneId, number>;
   hasHrStream: boolean;
+  /** Render the side-by-side Time in Zones breakdown (set false when cockpit already shows ZoneTimeCard). */
+  showZoneDistribution?: boolean;
 }
 
 type GraphMode = 'combined' | 'hr' | 'power';
@@ -27,6 +29,7 @@ export function LiveZoneGraph({
   hrZoneSeconds,
   powerZoneSeconds,
   hasHrStream,
+  showZoneDistribution = true,
 }: LiveZoneGraphProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -209,7 +212,10 @@ export function LiveZoneGraph({
   const effortLabel = sport === 'running' ? 'Pace' : 'Power';
 
   return (
-    <section className="graph-panel" id="telemetry-timeline-panel">
+    <section
+      className={`graph-panel${showZoneDistribution ? '' : ' graph-panel-single'}`}
+      id="telemetry-timeline-panel"
+    >
       <div>
         <div className="graph-header">
           <h2 className="panel-heading">
@@ -261,18 +267,20 @@ export function LiveZoneGraph({
         </div>
       </div>
 
-      <div className="graph-zone-col">
-        <div className="graph-header" style={{ marginBottom: 0 }}>
-          <h2 className="panel-heading">
-            Time in {hasHrStream ? 'HR' : effortLabel} Zones
-          </h2>
-          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-            Z4 + Z5 = BURN PTS
-          </span>
-        </div>
+      {showZoneDistribution && (
+        <div className="graph-zone-col">
+          <div className="graph-header" style={{ marginBottom: 0 }}>
+            <h2 className="panel-heading">
+              Time in {hasHrStream ? 'HR' : effortLabel} Zones
+            </h2>
+            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+              Z4 + Z5 = BURN PTS
+            </span>
+          </div>
 
-        <ZoneDistributionList zoneSeconds={activeZoneTotals} />
-      </div>
+          <ZoneDistributionList zoneSeconds={activeZoneTotals} />
+        </div>
+      )}
     </section>
   );
 }
