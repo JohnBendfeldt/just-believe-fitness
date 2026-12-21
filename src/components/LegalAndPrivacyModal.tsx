@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Lock, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import type { LegalDocTab } from '../utils/legalRoutes';
 
@@ -17,6 +18,17 @@ export function LegalAndPrivacyModal({
   onSelectTab,
   onClose,
 }: LegalAndPrivacyModalProps) {
+  useEffect(() => {
+    if (!activeTab) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTab, onClose]);
+
   if (!activeTab) return null;
 
   return (
@@ -25,11 +37,7 @@ export function LegalAndPrivacyModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={
-        activeTab === 'privacy'
-          ? 'Privacy-First Policy'
-          : 'Terms of Use and Release of Liability'
-      }
+      aria-labelledby="legal-modal-title"
     >
       <div
         className="modal-card legal-modal-card"
@@ -38,7 +46,7 @@ export function LegalAndPrivacyModal({
       >
         <div className="modal-header">
           <div>
-            <h2 className="modal-title">
+            <h2 className="modal-title" id="legal-modal-title">
               {activeTab === 'privacy'
                 ? 'Privacy-First Policy · 100% Local Data'
                 : 'Terms of Use & Release of Liability'}

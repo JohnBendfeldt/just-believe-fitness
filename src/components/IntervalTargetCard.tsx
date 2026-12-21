@@ -1,12 +1,22 @@
-import type { ActiveSegmentSummary, SportMode } from '../types/fitness';
+import type {
+  ActiveSegmentSummary,
+  AthleteProfile,
+  SportMode,
+  ZoneDefinition,
+} from '../types/fitness';
 import {
   ZONE_PALETTE,
   cueDisplayLabel,
   formatDistanceTarget,
   formatDistanceValue,
   formatDuration,
+  formatPaceSeconds,
   formatRowingSplit,
   formatRunningPacePerMile,
+  getEffectiveRowFtpWatts,
+  getEffectiveRunThresholdPaceSec,
+  getRunningSpeedZones,
+  rowingWattsToSplitSecPer500m,
 } from '../utils/zones';
 import { TileArrangeArrows, TileArrangeGrip } from './TileReorderControls';
 import { getTileArrangeSectionProps, type TileArrangeBinding } from '../utils/tileArrange';
@@ -16,6 +26,9 @@ interface IntervalTargetCardProps {
   className?: string;
   sport?: SportMode;
   info: ActiveSegmentSummary | null;
+  profile?: AthleteProfile;
+  powerZones?: ZoneDefinition[];
+  hrZones?: ZoneDefinition[];
   arrange?: TileArrangeBinding;
 }
 
@@ -25,12 +38,22 @@ export function IntervalTargetCard({
   className = '',
   sport = 'cycling',
   info,
+  profile,
+  powerZones,
+  hrZones,
   arrange,
 }: IntervalTargetCardProps) {
   const dist = info?.distanceMode;
   const targetColor = info ? ZONE_PALETTE[info.segment.targetZone].color : '#fb923c';
   const freeLabel =
     sport === 'running' ? 'Free Run' : sport === 'rowing' ? 'Free Row' : 'Free Ride';
+
+  const runThresholdSec = profile ? getEffectiveRunThresholdPaceSec(profile) : 540;
+  const runSpeedZones = sport === 'running' ? getRunningSpeedZones(runThresholdSec) : null;
+  const effRowFtp = profile ? getEffectiveRowFtpWatts(profile) : 150;
+  const z3Power = powerZones?.[2];
+  const z4Power = powerZones?.[3];
+  const z4Hr = hrZones?.[3];
 
   return (
     <section
@@ -183,12 +206,84 @@ export function IntervalTargetCard({
           </div>
         </div>
       ) : (
-        <div className="cockpit-card-body interval-body interval-body-empty">
+        <div className="cockpit-card-body interval-body">
           <div className="interval-name">
+            <span className="interval-cue">OPEN STUDIO TARGETS</span>
             <strong>{freeLabel}</strong>
           </div>
-          <div className="interval-empty-note">
-            Pick a workout or distance challenge to see targets here.
+          <div className="quad-grid interval-targets">
+            {sport === 'running' && runSpeedZones ? (
+              <>
+                <div className="quad-cell">
+                  <span className="quad-label" style={{ color: ZONE_PALETTE[3].color }}>
+                    Base (Z3)
+                  </span>
+                  <span className="quad-val">
+                    {runSpeedZones[2].minValue.toFixed(1)}–{(runSpeedZones[2].maxValue ?? runSpeedZones[3].minValue).toFixed(1)}
+                  </span>
+                  <span className="quad-sub">
+                    mph · {formatPaceSeconds(runThresholdSec)}/mi Thr
+                  </span>
+                </div>
+                <div className="quad-cell">
+                  <span className="quad-label" style={{ color: ZONE_PALETTE[4].color }}>
+                    Burn (Z4+)
+                  </span>
+                  <span className="quad-val">≥ {runSpeedZones[3].minValue.toFixed(1)}</span>
+                  <span className="quad-sub">
+                    mph{z4Hr ? ` · ≥ ${z4Hr.minValue} bpm` : ''}
+                  </span>
+                </div>
+              </>
+            ) : sport === 'rowing' && z3Power && z4Power ? (
+              <>
+                <div className="quad-cell">
+                  <span className="quad-label" style={{ color: ZONE_PALETTE[3].color }}>
+                    Steady (Z3)
+                  </span>
+                  <span className="quad-val">
+                    {z3Power.minValue}–{z3Power.maxValue}W
+                  </span>
+                  <span className="quad-sub">
+                    {formatRowingSplit(rowingWattsToSplitSecPer500m(effRowFtp))}/500m FTP
+                  </span>
+                </div>
+                <div className="quad-cell">
+                  <span className="quad-label" style={{ color: ZONE_PALETTE[4].color }}>
+                    Burn (Z4+)
+                  </span>
+                  <span className="quad-val">≥ {z4Power.minValue}W</span>
+                  <span className="quad-sub">
+                    {z4Hr ? `or ≥ ${z4Hr.minValue} bpm` : 'Orange / Red'}
+                  </span>
+                </div>
+              </>
+            ) : z3Power && z4Power ? (
+              <>
+                <div className="quad-cell">
+                  <span className="quad-label" style={{ color: ZONE_PALETTE[3].color }}>
+                    Base (Z3)
+                  </span>
+                  <span className="quad-val">
+                    {z3Power.minValue}–{z3Power.maxValue}
+                  </span>
+                  <span className="quad-sub">watts steady</span>
+                </div>
+                <div className="quad-cell">
+                  <span className="quad-label" style={{ color: ZONE_PALETTE[4].color }}>
+                    Burn (Z4+)
+                  </span>
+                  <span className="quad-val">≥ {z4Power.minValue}W</span>
+                  <span className="quad-sub">
+                    {z4Hr ? `or ≥ ${z4Hr.minValue} bpm` : 'Orange / Red'}
+                  </span>
+                </div>
+              </>
+            ) : null}
+          </div>
+          <div className="quad-burn-footer interval-next">
+            <span>Pick a guided workout or challenge above</span>
+            <strong>1 pt / min</strong>
           </div>
         </div>
       )}

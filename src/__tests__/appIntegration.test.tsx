@@ -764,4 +764,94 @@ describe('End-to-End Studio App Integration & Regression Suite', () => {
       expect(document.getElementById('open-strava-import-link')).not.toBeNull();
     });
   });
+
+  it('provides accessible landmarks, ARIA labels, crawlable legal links, Escape-to-close modals, Free Ride zone targets, and inline YouTube bookmarks', () => {
+    const promptSpy = vi.spyOn(window, 'prompt').mockReturnValue('Should Not Be Called');
+    const metaDesc = document.createElement('meta');
+    metaDesc.setAttribute('name', 'description');
+    metaDesc.setAttribute('content', 'initial');
+    document.head.appendChild(metaDesc);
+
+    try {
+      render(<App />);
+
+      // Skip link targets main telemetry landmark
+      const skipLink = document.querySelector('a.skip-link') as HTMLAnchorElement | null;
+      expect(skipLink?.getAttribute('href')).toBe('#studio-main');
+      expect(document.getElementById('studio-main')?.tagName).toBe('MAIN');
+
+      // Workout select & speedometer meters carry proper ARIA attributes
+      expect(document.getElementById('workout-template-select')?.getAttribute('aria-label')).toBe(
+        'Select workout'
+      );
+      const meters = Array.from(document.querySelectorAll('[role="meter"]'));
+      expect(meters.length).toBeGreaterThanOrEqual(3);
+      for (const meter of meters) {
+        expect(meter.getAttribute('aria-label')).toBeTruthy();
+        expect(meter.getAttribute('aria-valuemin')).toBe('0');
+        expect(meter.getAttribute('aria-valuemax')).toBeTruthy();
+        expect(meter.getAttribute('aria-valuetext')).toBeTruthy();
+      }
+
+      // Free Ride center card displays calibrated Base (Z3) and Burn (Z4+) targets
+      const intervalCard = document.getElementById('interval-target-card');
+      expect(intervalCard?.textContent).toContain('Base (Z3)');
+      expect(intervalCard?.textContent).toContain('Burn (Z4+)');
+      expect(intervalCard?.textContent).toContain('151 bpm');
+
+      // Running mode updates Time in Zones card to Pace Zones
+      fireEvent.click(document.getElementById('sport-mode-running-btn')!);
+      expect(document.getElementById('zone-time-card')?.textContent).toContain(
+        'Time in Pace Zones'
+      );
+      fireEvent.click(document.getElementById('sport-mode-cycling-btn')!);
+
+      // Footer legal links are crawlable anchors and dynamically sync title + description
+      const privacyLink = document.getElementById('open-privacy-btn') as HTMLAnchorElement | null;
+      const termsLink = document.getElementById('open-terms-btn') as HTMLAnchorElement | null;
+      expect(privacyLink?.tagName).toBe('A');
+      expect(privacyLink?.getAttribute('href')).toBe('/privacy');
+      expect(termsLink?.tagName).toBe('A');
+      expect(termsLink?.getAttribute('href')).toBe('/terms');
+
+      fireEvent.click(privacyLink!);
+      expect(document.getElementById('legal-privacy-modal')).toBeInTheDocument();
+      expect(document.title).toContain('Privacy Policy');
+      expect(metaDesc.getAttribute('content')).toContain('100% local browser storage');
+      expect(document.body.style.overflow).toBe('hidden');
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(document.getElementById('legal-privacy-modal')).not.toBeInTheDocument();
+      expect(document.body.style.overflow).toBe('');
+
+      // Escape closes Athlete, Sensors, and History modals and close buttons have aria-labels
+      fireEvent.click(document.getElementById('athlete-stats-chip')!);
+      expect(document.getElementById('close-athlete-modal')?.getAttribute('aria-label')).toBeTruthy();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(document.getElementById('athlete-profile-modal')).not.toBeInTheDocument();
+
+      fireEvent.click(document.getElementById('open-sensors-btn')!);
+      expect(document.getElementById('close-device-modal')?.getAttribute('aria-label')).toBeTruthy();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(document.getElementById('device-connection-modal')).not.toBeInTheDocument();
+
+      fireEvent.click(document.getElementById('open-history-btn')!);
+      expect(document.getElementById('close-history-modal')?.getAttribute('aria-label')).toBeTruthy();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(document.getElementById('history-strava-modal')).not.toBeInTheDocument();
+
+      // YouTube deck saves bookmark inline without calling window.prompt
+      fireEvent.click(document.getElementById('toggle-youtube-btn')!);
+      expect(document.getElementById('youtube-url-input')?.getAttribute('aria-label')).toBeTruthy();
+      expect(document.getElementById('yt-close-split')?.getAttribute('aria-label')).toBeTruthy();
+      fireEvent.click(document.getElementById('youtube-save-favorite-btn')!);
+      const nameInput = document.getElementById('youtube-save-name-input') as HTMLInputElement;
+      expect(nameInput).toBeInTheDocument();
+      fireEvent.change(nameInput, { target: { value: 'Alpine Climb 4K' } });
+      fireEvent.click(document.getElementById('youtube-confirm-save-preset-btn')!);
+      expect(promptSpy).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Alpine Climb 4K' })).toBeInTheDocument();
+    } finally {
+      metaDesc.remove();
+    }
+  });
 });

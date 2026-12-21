@@ -82,7 +82,19 @@ export function ZoneMetricCard({
         </div>
 
         <div className="garmin-gauge">
-          <div className="garmin-segments" role="meter" aria-valuenow={numericValue}>
+          <div
+            className="garmin-segments"
+            role="meter"
+            aria-label={title}
+            aria-valuemin={0}
+            aria-valuemax={zones[zones.length - 1]?.minValue ?? 100}
+            aria-valuenow={numericValue}
+            aria-valuetext={
+              numericValue > 0
+                ? `${valueDisplay} ${unit}, Zone ${activeZone.zone} ${activeZone.name}`
+                : `Ready, ${valueDisplay} ${unit}`
+            }
+          >
             {zones.map((z) => (
               <div
                 key={z.zone}

@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Just Believe Fitness",
   "short_name": "Just Believe",
-  "description": "Free, privacy-first 5-zone indoor cycling studio with Burn Points, direct Bluetooth for all Echelon & FTMS stationary bikes plus BLE heart rate, YouTube PiP, and Garmin + Strava sync.",
+  "description": "Free, privacy-first 5-zone cycling, running & rowing studio with Burn Points, direct Bluetooth for Echelon & FTMS bikes, treadmills, rowers & BLE heart rate, floating PiP HUD, and Garmin + Strava sync.",
   "lang": "en",
   "dir": "ltr",
   "start_url": "/",
@@ -49,7 +49,7 @@
       "sizes": "1200x630",
       "type": "image/png",
       "form_factor": "wide",
-      "label": "Just Believe Fitness 5-Zone Indoor Cycling Studio"
+      "label": "Just Believe Fitness 5-Zone Cycling, Running & Rowing Studio"
     }
   ]
 }

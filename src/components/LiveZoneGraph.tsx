@@ -258,10 +258,12 @@ export function LiveZoneGraph({
         </div>
 
         <div className="graph-canvas-wrap" ref={wrapRef}>
-          <canvas ref={canvasRef} />
+          <canvas ref={canvasRef} aria-label="Live workout intensity chart" />
           {points.length === 0 && (
             <div className="graph-empty-hint">
-              Tap <strong>Start Workout</strong> or <strong>Simulate</strong> to stream color-coded zone bars
+              <span>
+                Tap <strong>Start</strong> or <strong>Simulate</strong> to stream live 5-zone bars
+              </span>
             </div>
           )}
         </div>

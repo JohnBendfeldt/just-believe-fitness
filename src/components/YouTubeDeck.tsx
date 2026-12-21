@@ -28,6 +28,8 @@ export function YouTubeDeck({
 }: YouTubeDeckProps) {
   const [draftUrl, setDraftUrl] = useState(currentUrl);
   const [floatingLarge, setFloatingLarge] = useState(false);
+  const [isSavingPreset, setIsSavingPreset] = useState(false);
+  const [presetNameDraft, setPresetNameDraft] = useState('');
   const embedSrc = useMemo(() => buildYouTubeEmbedSrc(currentUrl), [currentUrl]);
 
   const handleLoadSubmit = (e: React.FormEvent) => {
@@ -35,6 +37,16 @@ export function YouTubeDeck({
     if (draftUrl.trim()) {
       onSelectUrl(draftUrl.trim());
     }
+  };
+
+  const handleSavePresetSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedUrl = draftUrl.trim();
+    const trimmedName = presetNameDraft.trim();
+    if (!trimmedUrl || !trimmedName) return;
+    onSavePreset(trimmedName, trimmedUrl);
+    setPresetNameDraft('');
+    setIsSavingPreset(false);
   };
 
   if (layoutMode === 'closed') {
@@ -46,10 +58,11 @@ export function YouTubeDeck({
       <aside
         className={`youtube-floating-pip ${floatingLarge ? 'large' : ''}`}
         id="youtube-floating-player"
+        aria-label="YouTube mini-player"
       >
         <div className="youtube-floating-bar">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <Tv size={14} /> YouTube Mini-Player
+            <Tv size={14} aria-hidden="true" /> YouTube Mini-Player
           </span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <button
@@ -57,7 +70,8 @@ export function YouTubeDeck({
               className="btn btn-sm"
               id="yt-float-size-toggle"
               onClick={() => setFloatingLarge((v) => !v)}
-              title="Toggle mini player size"
+              title={floatingLarge ? 'Shrink mini player' : 'Expand mini player'}
+              aria-label={floatingLarge ? 'Shrink mini player' : 'Expand mini player'}
             >
               {floatingLarge ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
             </button>
@@ -76,6 +90,7 @@ export function YouTubeDeck({
               id="yt-close-floating"
               onClick={() => onChangeLayoutMode('closed')}
               title="Close YouTube player"
+              aria-label="Close YouTube mini-player"
             >
               <X size={14} />
             </button>
@@ -100,7 +115,11 @@ export function YouTubeDeck({
   }
 
   return (
-    <section className="youtube-split-card" id="youtube-split-theater">
+    <section
+      className="youtube-split-card"
+      id="youtube-split-theater"
+      aria-label="YouTube workout theater"
+    >
       <div className="youtube-toolbar">
         <form
           onSubmit={handleLoadSubmit}
@@ -110,6 +129,7 @@ export function YouTubeDeck({
             id="youtube-url-input"
             className="youtube-url-input"
             type="text"
+            aria-label="YouTube video, Shorts, or playlist URL"
             placeholder="Paste YouTube video, Shorts, or playlist URL..."
             value={draftUrl}
             onChange={(e) => setDraftUrl(e.target.value)}
@@ -144,6 +164,8 @@ export function YouTubeDeck({
           id="yt-close-split"
           className="btn btn-sm"
           onClick={() => onChangeLayoutMode('closed')}
+          title="Close YouTube theater"
+          aria-label="Close YouTube theater"
         >
           <X size={15} />
         </button>
@@ -168,7 +190,7 @@ export function YouTubeDeck({
               textAlign: 'center',
             }}
           >
-            Paste any YouTube link or choose a preset below to ride along.
+            Paste any YouTube link or choose a preset below to train along.
           </div>
         )}
       </div>
@@ -187,21 +209,57 @@ export function YouTubeDeck({
             {preset.title}
           </button>
         ))}
-        <button
-          type="button"
-          id="youtube-save-favorite-btn"
-          className="btn btn-sm"
-          onClick={() => {
-            if (!draftUrl.trim()) return;
-            const name = window.prompt('Name for this YouTube ride bookmark:', 'Favorite Ride');
-            if (name?.trim()) {
-              onSavePreset(name.trim(), draftUrl.trim());
-            }
-          }}
-        >
-          + Save Current Link
-        </button>
+        {!isSavingPreset && (
+          <button
+            type="button"
+            id="youtube-save-favorite-btn"
+            className="btn btn-sm"
+            disabled={!draftUrl.trim()}
+            onClick={() => {
+              setPresetNameDraft('Favorite Workout');
+              setIsSavingPreset(true);
+            }}
+          >
+            + Save Current Link
+          </button>
+        )}
       </div>
+
+      {isSavingPreset && (
+        <form className="youtube-save-inline" onSubmit={handleSavePresetSubmit}>
+          <input
+            id="youtube-save-name-input"
+            className="youtube-url-input"
+            type="text"
+            aria-label="Bookmark name for this YouTube video"
+            placeholder="Bookmark name (e.g. 30-Min Scenic Climb)"
+            value={presetNameDraft}
+            autoFocus
+            onChange={(e) => setPresetNameDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setIsSavingPreset(false);
+              }
+            }}
+          />
+          <button
+            type="submit"
+            id="youtube-confirm-save-preset-btn"
+            className="btn btn-sm btn-primary"
+            disabled={!presetNameDraft.trim() || !draftUrl.trim()}
+          >
+            Save Bookmark
+          </button>
+          <button
+            type="button"
+            id="youtube-cancel-save-preset-btn"
+            className="btn btn-sm"
+            onClick={() => setIsSavingPreset(false)}
+          >
+            Cancel
+          </button>
+        </form>
+      )}
 
       <p
         id="youtube-premium-tip"

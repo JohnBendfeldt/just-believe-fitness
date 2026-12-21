@@ -76,6 +76,17 @@ export function DeviceConnectionModal({
   onToggleSimulation,
   onClose,
 }: DeviceModalProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const sport = telemetry.sport ?? 'cycling';
@@ -95,18 +106,33 @@ export function DeviceConnectionModal({
         : 'Fitness Machine / Bike';
 
   return (
-    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
+    <div
+      className="modal-backdrop"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="device-connection-title"
+    >
       <div className="modal-card" onClick={(e) => e.stopPropagation()} id="device-connection-modal">
         <div className="modal-header">
           <div>
-            <h2 className="modal-title">Direct Bluetooth Sensors</h2>
+            <h2 className="modal-title" id="device-connection-title">
+              Direct Bluetooth Sensors
+            </h2>
             <p className="modal-subtitle">
               Pairs directly with FTMS bikes, treadmills, rowers, Echelon bikes, power pedals,
               running footpods, and any Bluetooth heart rate monitor — auto-switching Bike, Run, or
               Row mode with zero bridge apps or paywalls.
             </p>
           </div>
-          <button type="button" className="btn btn-sm" id="close-device-modal" onClick={onClose}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            id="close-device-modal"
+            onClick={onClose}
+            aria-label="Close Bluetooth sensors"
+            title="Close Bluetooth sensors"
+          >
             <X size={16} />
           </button>
         </div>
@@ -127,9 +153,9 @@ export function DeviceConnectionModal({
         )}
 
         {/* Universal FTMS Fitness Machine Card (Bikes, Treadmills, Footpods & Rowers) */}
-        <div className="history-item" style={{ alignItems: 'flex-start' }}>
-          <div style={{ flex: '1 1 280px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700 }}>
+        <div className="history-item sensor-card">
+          <div className="sensor-card-head">
+            <div className="sensor-card-title">
               <span
                 className={`status-dot ${
                   telemetry.bikeConnected
@@ -140,9 +166,58 @@ export function DeviceConnectionModal({
                       : ''
                 }`}
               />
-              {machineHeading} ({telemetry.bikeName || 'Bike · Treadmill · Rower · Footpod'})
+              <span>
+                {machineHeading} ({telemetry.bikeName || 'Bike · Treadmill · Rower · Footpod'})
+              </span>
             </div>
-            <p style={{ margin: '5px 0 0', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+            {telemetry.bikeConnected ? (
+              <button
+                type="button"
+                id="disconnect-bike-btn"
+                className="btn btn-danger btn-sm"
+                onClick={onDisconnectBike}
+              >
+                Disconnect
+              </button>
+            ) : (
+              <div className="sensor-card-actions">
+                <button
+                  type="button"
+                  id="connect-bike-btn"
+                  className="btn btn-primary btn-sm"
+                  disabled={!bleSupported}
+                  onClick={() => onConnectBike(false)}
+                >
+                  <Bluetooth size={15} />
+                  {pairBtnLabel}
+                </button>
+                <button
+                  type="button"
+                  id="connect-bike-all-btn"
+                  className="btn btn-sm"
+                  disabled={!bleSupported}
+                  onClick={() => onConnectBike(true)}
+                  title="Show all nearby Bluetooth devices if your machine uses a custom name"
+                >
+                  Scan All BLE
+                </button>
+                {(telemetry.bikeStatus === 'connecting' ||
+                  telemetry.bikeStatus === 'reconnecting') && (
+                  <button
+                    type="button"
+                    id="cancel-bike-scan-btn"
+                    className="btn btn-danger btn-sm"
+                    onClick={onDisconnectBike}
+                    title="Cancel Bluetooth scan"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <div>
+            <p style={{ margin: '0', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
               <strong>Bikes &amp; Trainers:</strong> Echelon Connect Sport, EX-15, EX-3, EX-4s,
               EX-5, EX-8s &amp; GT+ (with <strong>automatic offline unlock</strong>), Schwinn IC4,
               Bowflex C6, Concept2 BikeErg, Wahoo KICKR, Tacx, Stages, Wattbike, Keiser M3i,
@@ -229,57 +304,12 @@ export function DeviceConnectionModal({
               Concept2 PM5, enable <em>More Options → Turn Wireless ON → Connect (FTMS)</em>.
             </p>
           </div>
-          {telemetry.bikeConnected ? (
-            <button
-              type="button"
-              id="disconnect-bike-btn"
-              className="btn btn-danger btn-sm"
-              onClick={onDisconnectBike}
-            >
-              Disconnect
-            </button>
-          ) : (
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                id="connect-bike-btn"
-                className="btn btn-primary"
-                disabled={!bleSupported}
-                onClick={() => onConnectBike(false)}
-              >
-                <Bluetooth size={16} />
-                {pairBtnLabel}
-              </button>
-              <button
-                type="button"
-                id="connect-bike-all-btn"
-                className="btn btn-sm"
-                disabled={!bleSupported}
-                onClick={() => onConnectBike(true)}
-                title="Show all nearby Bluetooth devices if your machine uses a custom name"
-              >
-                Scan All BLE
-              </button>
-              {(telemetry.bikeStatus === 'connecting' ||
-                telemetry.bikeStatus === 'reconnecting') && (
-                <button
-                  type="button"
-                  id="cancel-bike-scan-btn"
-                  className="btn btn-danger btn-sm"
-                  onClick={onDisconnectBike}
-                  title="Cancel Bluetooth scan"
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Universal BLE Heart Rate Monitor Card (Any Brand) */}
-        <div className="history-item" style={{ alignItems: 'flex-start' }}>
-          <div style={{ flex: '1 1 260px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700 }}>
+        <div className="history-item sensor-card">
+          <div className="sensor-card-head">
+            <div className="sensor-card-title">
               <span
                 className={`status-dot ${
                   telemetry.hrConnected
@@ -289,9 +319,55 @@ export function DeviceConnectionModal({
                       : ''
                 }`}
               />
-              Heart Rate Monitor ({telemetry.hrName || 'Any BLE Strap / Watch'})
+              <span>Heart Rate Monitor ({telemetry.hrName || 'Any BLE Strap / Watch'})</span>
             </div>
-            <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+            {telemetry.hrConnected ? (
+              <button
+                type="button"
+                id="disconnect-hr-btn"
+                className="btn btn-danger btn-sm"
+                onClick={onDisconnectHr}
+              >
+                Disconnect
+              </button>
+            ) : (
+              <div className="sensor-card-actions">
+                <button
+                  type="button"
+                  id="connect-hr-btn"
+                  className="btn btn-primary btn-sm"
+                  disabled={!bleSupported}
+                  onClick={() => onConnectHr(false)}
+                >
+                  <Heart size={15} />
+                  {telemetry.hrStatus === 'connecting' ? 'Scan Again' : 'Pair Heart Rate'}
+                </button>
+                <button
+                  type="button"
+                  id="connect-hr-all-btn"
+                  className="btn btn-sm"
+                  disabled={!bleSupported}
+                  onClick={() => onConnectHr(true)}
+                  title="Show all nearby Bluetooth devices if your watch hides its HR service icon"
+                >
+                  Scan All BLE
+                </button>
+                {(telemetry.hrStatus === 'connecting' || telemetry.hrStatus === 'reconnecting') && (
+                  <button
+                    type="button"
+                    id="cancel-hr-scan-btn"
+                    className="btn btn-danger btn-sm"
+                    onClick={onDisconnectHr}
+                    title="Cancel heart rate Bluetooth scan"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <div>
+            <p style={{ margin: '0', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
               Works with <strong>any Bluetooth HR sensor</strong>: Polar, Wahoo TICKR, WHOOP,
               Coospo, Scosche, COROS, Suunto, Garmin (enable <strong>Broadcast Heart Rate</strong>{' '}
               on Garmin watches), and <strong>Apple Watch</strong> (via an HR broadcast app).
@@ -315,50 +391,6 @@ export function DeviceConnectionModal({
               <strong>Pair Heart Rate</strong> here.
             </p>
           </div>
-          {telemetry.hrConnected ? (
-            <button
-              type="button"
-              id="disconnect-hr-btn"
-              className="btn btn-danger btn-sm"
-              onClick={onDisconnectHr}
-            >
-              Disconnect
-            </button>
-          ) : (
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                id="connect-hr-btn"
-                className="btn btn-primary"
-                disabled={!bleSupported}
-                onClick={() => onConnectHr(false)}
-              >
-                <Heart size={16} />
-                {telemetry.hrStatus === 'connecting' ? 'Scan Again' : 'Pair Heart Rate'}
-              </button>
-              <button
-                type="button"
-                id="connect-hr-all-btn"
-                className="btn btn-sm"
-                disabled={!bleSupported}
-                onClick={() => onConnectHr(true)}
-                title="Show all nearby Bluetooth devices if your watch hides its HR service icon"
-              >
-                Scan All BLE
-              </button>
-              {(telemetry.hrStatus === 'connecting' || telemetry.hrStatus === 'reconnecting') && (
-                <button
-                  type="button"
-                  id="cancel-hr-scan-btn"
-                  className="btn btn-danger btn-sm"
-                  onClick={onDisconnectHr}
-                  title="Cancel heart rate Bluetooth scan"
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Interactive Demo Simulator */}
@@ -483,6 +515,17 @@ export function HistoryAndStravaModal({
       active = false;
     };
   }, [isOpen, showGarminSetup]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -714,7 +757,13 @@ export function HistoryAndStravaModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
+    <div
+      className="modal-backdrop"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="history-modal-title"
+    >
       <div
         ref={modalCardRef}
         className="modal-card"
@@ -724,7 +773,7 @@ export function HistoryAndStravaModal({
       >
         <div className="modal-header">
           <div>
-            <h2 className="modal-title">
+            <h2 className="modal-title" id="history-modal-title">
               {highlightedRide
                 ? 'Workout Summary, Photo Card & Sync'
                 : 'Workout History · Strava & Garmin'}
@@ -734,7 +783,14 @@ export function HistoryAndStravaModal({
               to Garmin Connect &amp; Strava.
             </p>
           </div>
-          <button type="button" className="btn btn-sm" id="close-history-modal" onClick={onClose}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            id="close-history-modal"
+            onClick={onClose}
+            aria-label="Close workout history and sync"
+            title="Close workout history and sync"
+          >
             <X size={16} />
           </button>
         </div>

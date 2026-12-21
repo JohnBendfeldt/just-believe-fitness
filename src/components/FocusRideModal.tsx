@@ -141,7 +141,8 @@ export function FocusRideModal({
       if (
         e.key === 'Escape' &&
         !isBrowserFullscreen() &&
-        !document.getElementById('customize-layout-modal')
+        !document.getElementById('customize-layout-modal') &&
+        !document.getElementById('stop-workout-confirm-modal')
       ) {
         onClose();
       }
@@ -251,6 +252,7 @@ export function FocusRideModal({
               id="focus-pip-btn"
               onClick={onLaunchHudPip}
               title="Pop out floating PiP gauges"
+              aria-label={isHudPipActive ? 'Close floating PiP gauges' : 'Pop out floating PiP gauges'}
             >
               <PictureInPicture2 size={14} />
               <span className="focus-hide-xs">PiP</span>
@@ -261,6 +263,7 @@ export function FocusRideModal({
               id="focus-audio-btn"
               onClick={onToggleAudio}
               aria-pressed={audioEnabled}
+              aria-label={audioEnabled ? 'Mute coach audio' : 'Enable coach audio'}
               title={
                 audioEnabled
                   ? 'Coach audio ON (mixes over music) — tap to mute'
@@ -289,6 +292,7 @@ export function FocusRideModal({
               id="close-focus-modal-btn"
               onClick={onClose}
               title="Exit Focused Mode"
+              aria-label="Exit Focused Mode"
             >
               <X size={15} /> Exit
             </button>
@@ -579,6 +583,7 @@ export function FocusRideModal({
                 className="btn focus-icon-btn"
                 onClick={onResetWorkout}
                 title="Discard & reset workout timer"
+                aria-label="Discard and reset workout timer"
               >
                 <RotateCcw size={15} />
               </button>

@@ -128,7 +128,7 @@ export function RideStatsQuadCard({
       className={`metric-card ride-stats-quad-card tabular ${className}`.trim()}
       id={id}
       data-tile-id={tileId}
-      aria-label="Ride computer stats"
+      aria-label={`${cardTitle} telemetry`}
       {...getTileArrangeSectionProps(arrange)}
     >
       <header

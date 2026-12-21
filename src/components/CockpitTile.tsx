@@ -518,6 +518,9 @@ export function CockpitTile({
           className={slotClassName}
           sport={sport}
           info={activeSegmentInfo}
+          profile={profile}
+          powerZones={powerZones}
+          hrZones={hrZones}
           arrange={arrange}
         />
       );
@@ -527,6 +530,7 @@ export function CockpitTile({
         <ZoneTimeCard
           id={isFocus ? 'focus-zones-card' : 'zone-time-card'}
           className={slotClassName}
+          sport={sport}
           hasHrStream={hasHrStream}
           zoneSeconds={hasHrStream ? hrZoneSeconds : powerZoneSeconds}
           arrange={arrange}

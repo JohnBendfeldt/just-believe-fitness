@@ -442,6 +442,46 @@ export function App() {
     };
   }, []);
 
+  const toastTimerRef = useRef<number | null>(null);
+
+  const handleCancelStopConfirm = useCallback(() => {
+    const shouldResume = wasRunningBeforeConfirmRef.current;
+    wasRunningBeforeConfirmRef.current = false;
+    setStopConfirmAction(null);
+    if (shouldResume) {
+      setRideState('running');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!stopConfirmAction) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handleCancelStopConfirm();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [stopConfirmAction, handleCancelStopConfirm]);
+
+  const anyModalOpen =
+    isFocusModalOpen ||
+    isAthleteModalOpen ||
+    isDeviceModalOpen ||
+    isHistoryModalOpen ||
+    isLayoutModalOpen ||
+    legalDocTab !== null ||
+    stopConfirmAction !== null;
+
+  useEffect(() => {
+    if (!anyModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [anyModalOpen]);
+
   useEffect(() => {
     const onPopState = () => {
       setLegalDocTab(resolveLegalRouteFromPathname(window.location.pathname));
@@ -451,12 +491,22 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    let nextTitle = 'Just Believe Fitness · Free Cycling, Run & Row FTMS Studio';
+    let nextDesc =
+      'Free, privacy-first 5-zone studio for Echelon & FTMS bikes, treadmills, rowers & BLE heart rate. Floating PiP HUD, Burn Points, and Garmin .FIT + Strava sync.';
     if (legalDocTab === 'privacy') {
-      document.title = 'Privacy Policy · Just Believe Fitness';
+      nextTitle = 'Privacy Policy · Just Believe Fitness';
+      nextDesc =
+        'Just Believe Fitness Privacy-First Policy: 100% local browser storage, direct Web Bluetooth sensors, zero accounts, zero tracking, and optional Garmin/Strava export.';
     } else if (legalDocTab === 'terms') {
-      document.title = 'Terms & Liability Release · Just Believe Fitness';
-    } else {
-      document.title = 'Just Believe Fitness · Free Indoor Cycling Studio for Echelon & FTMS Bikes';
+      nextTitle = 'Terms & Liability Release · Just Believe Fitness';
+      nextDesc =
+        'Terms of Use, Medical Disclaimer, and Release of Liability for Just Believe Fitness — free open-source indoor cycling, treadmill, and rowing web studio.';
+    }
+    document.title = nextTitle;
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) {
+      metaDesc.setAttribute('content', nextDesc);
     }
   }, [legalDocTab]);
 
@@ -477,9 +527,21 @@ export function App() {
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    window.setTimeout(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
       setToastMsg((curr) => (curr === msg ? null : curr));
+      toastTimerRef.current = null;
     }, 4200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
   }, []);
 
   const handleSelectGaugeMode = (nextMode: GaugeDisplayMode) => {
@@ -1435,7 +1497,13 @@ export function App() {
       setStartedAtMs(Date.now());
       if (!telemetry.bikeConnected && !telemetry.isSimulating) {
         setTelemetry((prev) => ({ ...prev, isSimulating: true }));
-        showToast('Ride started with Demo Simulator active — pair your bike anytime!');
+        const simStartMsg =
+          sportMode === 'running'
+            ? 'Run started with Demo Simulator active — pair your treadmill or footpod anytime!'
+            : sportMode === 'rowing'
+              ? 'Row started with Demo Simulator active — pair your rower anytime!'
+              : 'Ride started with Demo Simulator active — pair your bike anytime!';
+        showToast(simStartMsg);
       }
       if (selectedWorkout.isFreeRide) {
         audioRef.current?.playCoachClip('free-ride-start');
@@ -1482,7 +1550,7 @@ export function App() {
     if (elapsedSec < 5 || trackPoints.length === 0) {
       if (action === 'save') {
         handleResetWorkout();
-        showToast('Ride was under 5 seconds — reset without saving.');
+        showToast('Workout was under 5 seconds — reset without saving.');
       } else {
         handleResetWorkout();
       }
@@ -1493,15 +1561,6 @@ export function App() {
       setRideState('paused');
     }
     setStopConfirmAction(action);
-  };
-
-  const handleCancelStopConfirm = () => {
-    const shouldResume = wasRunningBeforeConfirmRef.current;
-    wasRunningBeforeConfirmRef.current = false;
-    setStopConfirmAction(null);
-    if (shouldResume) {
-      setRideState('running');
-    }
   };
 
   const handleFinishAndSave = async () => {
@@ -2153,6 +2212,10 @@ export function App() {
     <div
       className={`app-shell mode-${gaugeMode}${ytLayoutMode === 'split' ? ' yt-split' : ''}${isArrangingLayout ? ' arranging-layout' : ''}${hasCockpitStats ? ' has-cockpit-stats' : ''}${hasPortraitCockpitStats ? ' has-portrait-stats' : ''}${hasCockpitZones ? ' has-cockpit-zones' : ''}`}
     >
+      <a href="#studio-main" className="skip-link">
+        Skip to live telemetry
+      </a>
+
       {/* Top Studio Header + Athlete Stats Orientation Chip */}
       <header className="topbar">
         <div className="brand-lockup">
@@ -2162,6 +2225,7 @@ export function App() {
             className="brand-logo-img"
             width={38}
             height={38}
+            fetchPriority="high"
           />
           <div className="brand-copy">
             <h1 className="brand-title">Just Believe Fitness</h1>
@@ -2350,7 +2414,7 @@ export function App() {
                   }${!isBleSupported && !telemetry.isSimulating ? ' btn-sim-cta' : ''}`}
                   title={
                     !isBleSupported
-                      ? 'Test the live 5-zone cockpit right now with simulated bike & heart rate telemetry'
+                      ? 'Test the live 5-zone cockpit right now with simulated machine & heart rate telemetry'
                       : undefined
                   }
                   onClick={() => {
@@ -2363,7 +2427,11 @@ export function App() {
                   {telemetry.isSimulating
                     ? 'Sim Live'
                     : !isBleSupported
-                      ? 'Simulate Ride'
+                      ? sportMode === 'running'
+                        ? 'Simulate Run'
+                        : sportMode === 'rowing'
+                          ? 'Simulate Row'
+                          : 'Simulate Ride'
                       : 'Simulate'}
                 </button>
               );
@@ -2544,7 +2612,11 @@ export function App() {
               ? `ZONE ${headlineZone.zone} · ${headlineZone.stageLabel}`
               : isBleSupported
                 ? 'READY · PAIR OR START'
-                : 'READY · TRY SIMULATE RIDE'}
+                : sportMode === 'running'
+                  ? 'READY · TRY SIMULATE RUN'
+                  : sportMode === 'rowing'
+                    ? 'READY · TRY SIMULATE ROW'
+                    : 'READY · TRY SIMULATE RIDE'}
           </span>
           <span className="effort-cue-meta">
             {activeSegmentInfo ? (
@@ -2704,6 +2776,7 @@ export function App() {
           <select
             id="workout-template-select"
             className="workout-select"
+            aria-label="Select workout"
             value={selectedWorkout.id}
             onChange={(e) => {
               setSelectedWorkoutId(e.target.value);
@@ -2895,6 +2968,7 @@ export function App() {
                           if (!isArrangingLayout) requestStopWorkoutConfirmation('discard');
                         }}
                         title="Discard & reset timer"
+                        aria-label="Discard and reset workout timer"
                       >
                         <RotateCcw size={15} />
                       </button>
@@ -3235,6 +3309,7 @@ export function App() {
 
       {/* Main Studio Workspace: 2-Column on Phone Portrait, 3-Column on Phone Landscape / Tablet / Desktop */}
       <main
+        id="studio-main"
         className={`studio-workspace ${ytLayoutMode === 'split' ? 'split-youtube' : ''}`}
       >
         {ytLayoutMode === 'split' && (
@@ -3502,22 +3577,28 @@ export function App() {
           >
             dev@jbfit.studio
           </a>
-          <button
-            type="button"
+          <a
             id="open-privacy-btn"
+            href="/privacy"
             className="studio-footer-link"
-            onClick={() => handleOpenLegalDoc('privacy')}
+            onClick={(e) => {
+              e.preventDefault();
+              handleOpenLegalDoc('privacy');
+            }}
           >
             Privacy Policy
-          </button>
-          <button
-            type="button"
+          </a>
+          <a
             id="open-terms-btn"
+            href="/terms"
             className="studio-footer-link"
-            onClick={() => handleOpenLegalDoc('terms')}
+            onClick={(e) => {
+              e.preventDefault();
+              handleOpenLegalDoc('terms');
+            }}
           >
             Terms &amp; Liability Release
-          </button>
+          </a>
         </nav>
         <p className="studio-footer-hardware" id="studio-footer-hardware">
           <strong>Direct Bluetooth Hardware Support (Zero Subscription):</strong> Echelon bikes
@@ -3795,7 +3876,7 @@ export function App() {
       )}
 
       {toastMsg && (
-        <div className="toast-banner" role="status">
+        <div className="toast-banner" role="status" aria-live="polite" aria-atomic="true">
           {toastMsg}
         </div>
       )}

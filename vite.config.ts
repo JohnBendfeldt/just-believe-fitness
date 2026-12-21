@@ -128,6 +128,24 @@ export default defineConfig({
     __JBF_BUILD_ID__: JSON.stringify(APP_BUILD_ID),
   },
   plugins: [react(), localNetlifyFunctionsPlugin(), buildVersionManifestPlugin(APP_BUILD_ID)],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react-vendor',
+              test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+            },
+            {
+              name: 'icons-vendor',
+              test: /node_modules[\\/]lucide-react[\\/]/,
+            },
+          ],
+        },
+      },
+    },
+  },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],

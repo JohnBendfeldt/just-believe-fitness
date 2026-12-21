@@ -1,4 +1,4 @@
-import type { ZoneId } from '../types/fitness';
+import type { SportMode, ZoneId } from '../types/fitness';
 import { ZONE_PALETTE, formatDuration } from '../utils/zones';
 import { TileArrangeArrows, TileArrangeGrip } from './TileReorderControls';
 import { getTileArrangeSectionProps, type TileArrangeBinding } from '../utils/tileArrange';
@@ -48,6 +48,7 @@ export function ZoneDistributionList({ zoneSeconds }: ZoneDistributionListProps)
 interface ZoneTimeCardProps {
   id?: string;
   className?: string;
+  sport?: SportMode;
   hasHrStream: boolean;
   zoneSeconds: Record<ZoneId, number>;
   arrange?: TileArrangeBinding;
@@ -57,16 +58,18 @@ interface ZoneTimeCardProps {
 export function ZoneTimeCard({
   id = 'zone-time-card',
   className = '',
+  sport = 'cycling',
   hasHrStream,
   zoneSeconds,
   arrange,
 }: ZoneTimeCardProps) {
+  const effortLabel = sport === 'running' ? 'Pace' : 'Power';
   return (
     <section
       className={`metric-card zone-time-card ${className}`.trim()}
       id={id}
       data-tile-id="zones"
-      aria-label="Time in zones"
+      aria-label={`Time in ${hasHrStream ? 'HR' : effortLabel} zones`}
       {...getTileArrangeSectionProps(arrange)}
     >
       <header
@@ -75,7 +78,7 @@ export function ZoneTimeCard({
       >
         <span className="dial-header-title">
           {arrange && <TileArrangeGrip />}
-          Time in {hasHrStream ? 'HR' : 'Power'} Zones
+          Time in {hasHrStream ? 'HR' : effortLabel} Zones
         </span>
         {arrange ? (
           <TileArrangeArrows arrange={arrange} />

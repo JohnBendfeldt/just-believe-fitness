@@ -21,12 +21,13 @@
 
   /* Text Hierarchy */
   --text-primary: hsl(210, 40%, 98%);
-  --text-secondary: hsl(215, 20%, 74%);
-  --text-muted: hsl(216, 16%, 54%);
+  --text-secondary: hsl(215, 22%, 78%);
+  --text-muted: hsl(215, 20%, 64%);
 
   /* Functional JBF 5-Zone Palette */
   --accent-orange: #f97316;
   --accent-orange-hover: #fb923c;
+  --accent-blue: #38bdf8;
   --strava-orange: #fc4c02;
 
   --zone-1: #7a8699;
@@ -102,13 +103,55 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
 
 button {
   cursor: pointer;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent-orange);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: fixed;
+  top: -60px;
+  left: 12px;
+  z-index: 2000;
+  padding: 9px 14px;
+  border-radius: var(--radius-md);
+  background: var(--accent-orange);
+  color: #140700;
+  font-weight: 800;
+  font-size: 0.84rem;
+  text-decoration: none;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65);
+  transition: top 0.14s ease;
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 .tabular {
@@ -1325,20 +1368,18 @@ button {
 .graph-empty-hint {
   position: absolute;
   inset: 28px 16px 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   text-align: center;
   font-size: 0.8rem;
-  line-height: 1.4;
+  line-height: 1.45;
   color: var(--text-muted);
   pointer-events: none;
-  gap: 4px;
-  flex-wrap: wrap;
+  padding: 4px 8px;
 }
 
 .graph-empty-hint strong {
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
 /* 5-Zone Time Distribution Stack */
@@ -1440,6 +1481,17 @@ button {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.youtube-save-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--hairline-strong);
 }
 
 /* Floating Corner PiP Video inside App */
@@ -2019,12 +2071,44 @@ button {
   color: var(--text-secondary);
 }
 
+.sensor-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.sensor-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.sensor-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.sensor-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .toast-banner {
   position: fixed;
   left: 50%;
   bottom: 20px;
   transform: translateX(-50%);
   z-index: 80;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 24px));
+  text-align: center;
+  line-height: 1.4;
   background: var(--bg-elevated-2);
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-md);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import type { AthleteProfile, PowerCurveType } from '../types/fitness';
 import {
@@ -112,6 +112,17 @@ export function AthleteProfileModal({
   onChangeProfile,
   onClose,
 }: AthleteProfileModalProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const hrZones = getHrZones(profile.maxHrBpm);
@@ -133,18 +144,33 @@ export function AthleteProfileModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
+    <div
+      className="modal-backdrop"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="athlete-profile-title"
+    >
       <div className="modal-card" onClick={(e) => e.stopPropagation()} id="athlete-profile-modal">
         <div className="modal-header">
           <div>
-            <h2 className="modal-title">Athlete Stats &amp; Zone Orientation</h2>
+            <h2 className="modal-title" id="athlete-profile-title">
+              Athlete Stats &amp; Zone Orientation
+            </h2>
             <p className="modal-subtitle">
               All power gauges, pace &amp; split targets, heart rate burn zones, W/kg, and physics
               scale to your profile. Starter defaults (150W FTP, 9:00/mi Run Thr, 180 Max HR) are
               paced conservatively so new athletes don&apos;t overexert.
             </p>
           </div>
-          <button type="button" className="btn btn-sm" id="close-athlete-modal" onClick={onClose}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            id="close-athlete-modal"
+            onClick={onClose}
+            aria-label="Close athlete profile"
+            title="Close athlete profile"
+          >
             <X size={16} />
           </button>
         </div>
