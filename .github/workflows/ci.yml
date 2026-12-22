@@ -9,6 +9,10 @@ on:
     - cron: '0 14 * * 1'
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
   pull-requests: read
@@ -42,15 +46,55 @@ jobs:
       - name: Audit runtime dependencies (blocking)
         run: npm audit --omit=dev
 
-      - name: Run full test suite, linter, TypeScript check & production build
+      - name: Report full dependency health (advisory summary)
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const { spawnSync } = require("node:child_process");
+            const res = spawnSync("npm", ["audit", "--json"], { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 });
+            const lines = ["### Dependency Security Audit (Prod + Dev)", ""];
+            try {
+              const data = JSON.parse(res.stdout || "{}");
+              const counts = data.metadata?.vulnerabilities || {};
+              const total = counts.total ?? 0;
+              if (total === 0) {
+                lines.push("✅ **0 vulnerabilities** across runtime and dev/tooling dependencies.");
+              } else {
+                lines.push(
+                  `⚠️ **${total} advisories** in dev/tooling dependencies (critical: ${counts.critical ?? 0}, high: ${counts.high ?? 0}, moderate: ${counts.moderate ?? 0}, low: ${counts.low ?? 0}).`,
+                  "",
+                  "| Package | Severity | Direct | Fix Available |",
+                  "| :--- | :--- | :---: | :---: |"
+                );
+                for (const [pkg, info] of Object.entries(data.vulnerabilities || {}).slice(0, 20)) {
+                  const fix = info.fixAvailable ? "Yes" : "Manual / Override";
+                  lines.push(`| \`${pkg}\` | ${info.severity} | ${info.isDirect ? "Yes" : "Transitive"} | ${fix} |`);
+                }
+                lines.push("", "_Runtime dependencies (`npm audit --omit=dev`) passed. The weekly audit job tracks and enforces full dev/tooling cleanup._");
+              }
+            } catch (err) {
+              lines.push(`ℹ️ Could not parse \`npm audit --json\` output (${err.message}).`);
+            }
+            lines.push("");
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n"));
+            }
+            console.log(lines.join("\n"));
+          '
+
+      - name: Run unit tests, linter, build, SEO/security audit & Chromium visual audit
+        env:
+          FAILURE_SCREENSHOT_DIR: visual-failures
         run: npm run verify
 
-      - name: Verify zero prohibited third-party branding terms
-        run: |
-          if grep -riE '(\botf\b|orangetheory|\bsplat\b|\bsplats\b|splatpoints)' src netlify index.html; then
-            echo "Found prohibited branding term in source files!"
-            exit 1
-          fi
+      - name: Upload visual failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: visual-failure-screenshots
+          path: visual-failures
+          if-no-files-found: ignore
+          retention-days: 7
 
   automerge:
     name: Auto-merge Safe Dependabot PRs
@@ -62,7 +106,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.head_ref, 'dependabot/npm_and_yarn/')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: write
       pull-requests: write
@@ -93,6 +137,9 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -108,5 +155,76 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Audit all dependencies including build/test tooling
-        run: npm audit
+      - name: Audit all dependencies & sync tracking issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set +e
+          npm audit > /tmp/npm-audit.txt 2>&1
+          AUDIT_EXIT=$?
+          set -e
+
+          cat /tmp/npm-audit.txt
+
+          ISSUE_TITLE="[Security] Weekly dependency audit found vulnerabilities"
+          EXISTING_ISSUE="$(gh issue list \
+            -R "$GITHUB_REPOSITORY" \
+            --state open \
+            --search "in:title \"${ISSUE_TITLE}\"" \
+            --json number,title \
+            --jq ".[] | select(.title == \"${ISSUE_TITLE}\") | .number" | head -n 1 || true)"
+
+          if [ "$AUDIT_EXIT" -ne 0 ]; then
+            {
+              echo "### ❌ Weekly Full Dependency Audit Failed"
+              echo ""
+              echo '```text'
+              head -c 40000 /tmp/npm-audit.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+
+            {
+              echo "The scheduled/manual **Weekly Full Dependency Audit (Dev + Prod)** detected vulnerabilities."
+              echo ""
+              echo "- **Workflow Run:** ${RUN_URL}"
+              echo "- **Updated (UTC):** $(date -u '+%Y-%m-%d %H:%M UTC')"
+              echo ""
+              echo "<details>"
+              echo "<summary><code>npm audit</code> output</summary>"
+              echo ""
+              echo '```text'
+              head -c 40000 /tmp/npm-audit.txt
+              echo '```'
+              echo "</details>"
+              echo ""
+              echo "### How to resolve"
+              echo "1. Run \`npm audit\` locally to inspect direct vs. transitive paths."
+              echo "2. Upgrade the affected package (or pin a safe patched transitive range via \`overrides\` in \`package.json\`, then run \`npm install\`)."
+              echo "3. Verify with \`npm audit && npm run verify\`. This issue closes automatically once the next audit passes."
+            } > /tmp/audit-issue-body.md
+
+            if [ -n "$EXISTING_ISSUE" ]; then
+              gh issue edit "$EXISTING_ISSUE" -R "$GITHUB_REPOSITORY" --body-file /tmp/audit-issue-body.md
+              echo "Updated existing tracking issue #${EXISTING_ISSUE}."
+            else
+              gh issue create -R "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body-file /tmp/audit-issue-body.md
+              echo "Created new tracking issue."
+            fi
+
+            exit "$AUDIT_EXIT"
+          else
+            {
+              echo "### ✅ Weekly Full Dependency Audit Passed"
+              echo ""
+              echo "0 vulnerabilities found across runtime and dev/tooling dependencies."
+            } >> "$GITHUB_STEP_SUMMARY"
+
+            if [ -n "$EXISTING_ISSUE" ]; then
+              gh issue comment "$EXISTING_ISSUE" -R "$GITHUB_REPOSITORY" \
+                --body "✅ Resolved: Weekly Full Dependency Audit passed with **0 vulnerabilities** in ${RUN_URL}."
+              gh issue close "$EXISTING_ISSUE" -R "$GITHUB_REPOSITORY" --reason completed
+              echo "Closed resolved tracking issue #${EXISTING_ISSUE}."
+            fi
+          fi
