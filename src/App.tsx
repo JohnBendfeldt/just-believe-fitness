@@ -629,9 +629,9 @@ export function App() {
       window.history.replaceState({}, document.title, cleanedUrl);
     }
     const isValidOAuthState = consumeAndVerifyStravaOAuthState(oauthState);
-    if (isValidOAuthState && oauthCode) {
+    if (isValidOAuthState) {
       const currentCfg = loadStravaConfig();
-      void exchangeStravaOAuthCode(oauthCode, currentCfg)
+      void exchangeStravaOAuthCode(oauthCode ?? '', currentCfg)
         .then(({ updatedConfig, importedFtp }) => {
           setStravaConfig(updatedConfig);
           if (importedFtp && importedFtp !== profileRef.current.ftpWatts) {
