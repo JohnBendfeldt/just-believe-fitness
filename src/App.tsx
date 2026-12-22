@@ -621,31 +621,32 @@ export function App() {
     const params = new URLSearchParams(window.location.search);
     const oauthCode = params.get('code');
     const oauthState = params.get('state');
-    if (oauthCode) {
+    if (params.has('code') || params.has('state')) {
       params.delete('code');
       params.delete('state');
       const remainingSearch = params.toString();
       const cleanedUrl = `${window.location.pathname}${remainingSearch ? `?${remainingSearch}` : ''}${window.location.hash}`;
       window.history.replaceState({}, document.title, cleanedUrl);
-      if (consumeAndVerifyStravaOAuthState(oauthState)) {
-        const currentCfg = loadStravaConfig();
-        void exchangeStravaOAuthCode(oauthCode, currentCfg)
-          .then(({ updatedConfig, importedFtp }) => {
-            setStravaConfig(updatedConfig);
-            if (importedFtp && importedFtp !== profileRef.current.ftpWatts) {
-              showToast(
-                `Strava connected as ${updatedConfig.athleteName}! (Strava FTP: ${importedFtp}W)`
-              );
-            } else {
-              showToast(`Strava connected as ${updatedConfig.athleteName}!`);
-            }
-            setIsHistoryModalOpen(true);
-          })
-          .catch((err: unknown) => {
-            const message = err instanceof Error ? err.message : 'Strava authorization failed.';
-            showToast(message);
-          });
-      }
+    }
+    const isValidOAuthState = consumeAndVerifyStravaOAuthState(oauthState);
+    if (isValidOAuthState && oauthCode) {
+      const currentCfg = loadStravaConfig();
+      void exchangeStravaOAuthCode(oauthCode, currentCfg)
+        .then(({ updatedConfig, importedFtp }) => {
+          setStravaConfig(updatedConfig);
+          if (importedFtp && importedFtp !== profileRef.current.ftpWatts) {
+            showToast(
+              `Strava connected as ${updatedConfig.athleteName}! (Strava FTP: ${importedFtp}W)`
+            );
+          } else {
+            showToast(`Strava connected as ${updatedConfig.athleteName}!`);
+          }
+          setIsHistoryModalOpen(true);
+        })
+        .catch((err: unknown) => {
+          const message = err instanceof Error ? err.message : 'Strava authorization failed.';
+          showToast(message);
+        });
     }
   }, [showToast]);
 
