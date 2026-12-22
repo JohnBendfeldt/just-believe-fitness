@@ -162,6 +162,10 @@ export async function exchangeStravaOAuthCode(
   importedFtp?: number;
   importedWeightLbs?: number;
 }> {
+  const trimmedCode = code.trim();
+  if (!trimmedCode) {
+    throw new Error('Missing Strava authorization code.');
+  }
   if (!config.clientId) {
     throw new Error('Enter your Strava Client ID before connecting.');
   }
@@ -169,7 +173,7 @@ export async function exchangeStravaOAuthCode(
   const data = await postStravaTokenRequest({
     client_id: config.clientId.trim(),
     client_secret: config.clientSecret.trim(),
-    code,
+    code: trimmedCode,
     grant_type: 'authorization_code',
   });
 

@@ -760,11 +760,33 @@ describe('Universal BLE Heart Rate Monitor Support (Any Brand)', () => {
     delete (navigator as unknown as { bluetooth?: unknown }).bluetooth;
   });
 
-  it('parses 8-bit and 16-bit 0x2A37 BPM payloads and ignores empty buffers', () => {
+  it('parses 8-bit and 16-bit 0x2A37 BPM payloads and ignores empty or truncated 16-bit buffers', () => {
     expect(parseBleHeartRate(new DataView(new ArrayBuffer(1)))).toBe(0);
+    expect(parseBleHeartRate(new DataView(new Uint8Array([0x01, 198]).buffer))).toBe(0);
     expect(parseBleHeartRate(new DataView(new Uint8Array([0x00, 152]).buffer))).toBe(152);
     expect(parseBleHeartRate(new DataView(new Uint8Array([0x01, 198, 0x00]).buffer))).toBe(198);
     expect(BleHeartRateConnection).toBe(GarminHeartRateConnection);
+
+    // Clamp extreme BLE watts (<= 3000) and prevent truncated FTMS fields from misparsing subsequent bytes
+    const extremeCps = new DataView(new ArrayBuffer(4));
+    extremeCps.setUint16(0, 0x0000, true);
+    extremeCps.setInt16(2, 9999, true);
+    expect(parseCpsMeasurement(extremeCps, null)?.watts).toBe(3000);
+
+    // Truncated FTMS treadmill packet: declares speed (bit0=0) + total distance (bit2=1, 3 bytes) + HR (bit8=1),
+    // but stops mid-distance so HR must NOT be read from the truncated distance bytes
+    const truncatedTread = new Uint8Array([0x04, 0x01, 0xe8, 0x03, 0x99]);
+    const parsedTruncTread = parseFtmsTreadmillData(new DataView(truncatedTread.buffer));
+    expect(parsedTruncTread?.speedMps).toBeCloseTo(10 / 3.6, 2);
+    expect(parsedTruncTread?.totalDistanceMeters).toBeUndefined();
+    expect(parsedTruncTread?.heartRateBpm).toBeUndefined();
+
+    // Truncated FTMS rower packet: declares stroke (3B) + total distance (3B) + power (2B), truncated mid-distance
+    const truncatedRower = new Uint8Array([0x24, 0x00, 0x36, 0x10, 0x00, 0xaa]);
+    const parsedTruncRower = parseFtmsRowerData(new DataView(truncatedRower.buffer));
+    expect(parsedTruncRower?.strokeRateSpm).toBe(27);
+    expect(parsedTruncRower?.totalDistanceMeters).toBeUndefined();
+    expect(parsedTruncRower?.powerWatts).toBeUndefined();
   });
 
   it('pairs with any brand BLE HR strap/watch via standard filters OR Scan All BLE fallback', async () => {

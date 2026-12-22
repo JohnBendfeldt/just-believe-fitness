@@ -548,9 +548,25 @@ export function HistoryAndStravaModal({
   };
 
   const handleDisconnectStrava = () => {
+    const currentAccessToken = stravaConfig.accessToken;
+    if (currentAccessToken) {
+      try {
+        void fetch('https://www.strava.com/oauth/deauthorize', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${currentAccessToken}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: new URLSearchParams({ access_token: currentAccessToken }).toString(),
+        }).catch(() => {});
+      } catch {
+        // Best-effort revocation; continue local disconnect even if offline
+      }
+    }
+    setClientSecret('');
     onSaveStravaConfig({
       clientId: clientId.trim(),
-      clientSecret: clientSecret.trim(),
+      clientSecret: '',
     });
     onClearStravaError?.();
     onNotify('Disconnected Strava. Use .FIT + Strava Import anytime for free.');

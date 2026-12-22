@@ -621,10 +621,17 @@ export function App() {
     const params = new URLSearchParams(window.location.search);
     const oauthCode = params.get('code');
     const oauthState = params.get('state');
-    if (oauthCode && consumeAndVerifyStravaOAuthState(oauthState)) {
-      window.history.replaceState({}, document.title, window.location.pathname);
+    if (params.has('code') || params.has('state')) {
+      params.delete('code');
+      params.delete('state');
+      const remainingSearch = params.toString();
+      const cleanedUrl = `${window.location.pathname}${remainingSearch ? `?${remainingSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, document.title, cleanedUrl);
+    }
+    const isValidOAuthState = consumeAndVerifyStravaOAuthState(oauthState);
+    if (isValidOAuthState) {
       const currentCfg = loadStravaConfig();
-      void exchangeStravaOAuthCode(oauthCode, currentCfg)
+      void exchangeStravaOAuthCode(oauthCode ?? '', currentCfg)
         .then(({ updatedConfig, importedFtp }) => {
           setStravaConfig(updatedConfig);
           if (importedFtp && importedFtp !== profileRef.current.ftpWatts) {

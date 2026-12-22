@@ -72,63 +72,6 @@ export async function fetchGarminServerStatus(): Promise<{
   };
 }
 
-export async function loginGarminConnect(
-  email: string,
-  password: string
-): Promise<
-  | { mfaRequired: true; mfaState: unknown; mfaMethod: string }
-  | { mfaRequired: false; config: GarminConfig }
-> {
-  const data = await postGarminSync({
-    action: 'login',
-    email: email.trim(),
-    password,
-  });
-
-  if (data.mfaRequired) {
-    return {
-      mfaRequired: true,
-      mfaState: data.mfaState,
-      mfaMethod: data.mfaMethod || 'code',
-    };
-  }
-
-  const existing = loadGarminConfig();
-  const config: GarminConfig = {
-    ...existing,
-    email: email.trim(),
-    athleteName: data.athleteName || existing.athleteName || email.trim(),
-    tokens: data.tokens,
-    connectedAtIso: new Date().toISOString(),
-  };
-  saveGarminConfig(config);
-  return { mfaRequired: false, config };
-}
-
-export async function verifyGarminConnectMfa(
-  mfaState: unknown,
-  code: string,
-  email: string
-): Promise<GarminConfig> {
-  const data = await postGarminSync({
-    action: 'mfa',
-    mfaState,
-    code: code.trim(),
-    email: email.trim(),
-  });
-
-  const existing = loadGarminConfig();
-  const config: GarminConfig = {
-    ...existing,
-    email: email.trim(),
-    athleteName: data.athleteName || existing.athleteName || email.trim(),
-    tokens: data.tokens,
-    connectedAtIso: new Date().toISOString(),
-  };
-  saveGarminConfig(config);
-  return config;
-}
-
 export async function verifyGarminSessionTokens(
   rawTokenJson: string,
   email?: string

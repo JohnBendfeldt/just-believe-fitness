@@ -49,6 +49,16 @@ export function RidePhotoStudio({
   const rearCamInputRef = useRef<HTMLInputElement | null>(null);
   const selfieCamInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const activePhotoUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (activePhotoUrlRef.current) {
+        URL.revokeObjectURL(activePhotoUrlRef.current);
+        activePhotoUrlRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -65,10 +75,25 @@ export function RidePhotoStudio({
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (activePhotoUrlRef.current) {
+      URL.revokeObjectURL(activePhotoUrlRef.current);
+      activePhotoUrlRef.current = null;
+    }
     const objectUrl = URL.createObjectURL(file);
+    activePhotoUrlRef.current = objectUrl;
     const img = new Image();
     img.onload = () => {
       setPhotoImg(img);
+      URL.revokeObjectURL(objectUrl);
+      if (activePhotoUrlRef.current === objectUrl) {
+        activePhotoUrlRef.current = null;
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      if (activePhotoUrlRef.current === objectUrl) {
+        activePhotoUrlRef.current = null;
+      }
     };
     img.src = objectUrl;
     e.target.value = '';

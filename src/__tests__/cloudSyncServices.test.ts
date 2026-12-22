@@ -10,11 +10,9 @@ import {
   uploadRideToStrava,
 } from '../services/strava';
 import {
-  loginGarminConnect,
   syncGarminPersonalApi,
   updateGarminActivityDetails,
   uploadRideToGarmin,
-  verifyGarminConnectMfa,
   verifyGarminSessionTokens,
 } from '../services/garminConnect';
 import { loadGarminConfig, loadStravaConfig, saveGarminConfig, saveStravaConfig } from '../services/storage';
@@ -330,51 +328,9 @@ describe('Strava OAuth, Auto-Refresh, .FIT Upload & Remote Metadata Sync', () =>
   });
 });
 
-describe('Garmin Connect SSO, 2FA/MFA, Duplicate-Safe Import & Rolling Tokens', () => {
+describe('Garmin Connect Session Token, Personal API, Duplicate-Safe Import & Rolling Tokens', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-  });
-
-  it('handles both direct Garmin SSO login and 2FA/MFA verification without persisting passwords', async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            ok: true,
-            mfaRequired: true,
-            mfaMethod: 'email',
-            mfaState: { ticket: 'mfa-session-1' },
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        )
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            ok: true,
-            connected: true,
-            athleteName: 'Jordan Rider',
-            tokens: { oauth1: 'o1', oauth2: 'o2' },
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        )
-      );
-
-    const step1 = await loginGarminConnect('jordan@example.com', 'super-secret-pw');
-    expect(step1.mfaRequired).toBe(true);
-    // Ensure password is NEVER saved to localStorage
-    expect(window.localStorage.getItem('jbf_garmin_connect_v1')).toBeNull();
-
-    if (step1.mfaRequired) {
-      const cfg = await verifyGarminConnectMfa(step1.mfaState, '654321', 'jordan@example.com');
-      expect(cfg.athleteName).toBe('Jordan Rider');
-    }
-
-    const rawStored = window.localStorage.getItem('jbf_garmin_connect_v1') || '';
-    expect(rawStored).not.toContain('super-secret-pw');
-    expect(loadGarminConfig().tokens).toEqual({ oauth1: 'o1', oauth2: 'o2' });
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
   it('uploads rides to Garmin in import mode (preventing duplicate Strava forwarding) and saves rolling tokens', async () => {

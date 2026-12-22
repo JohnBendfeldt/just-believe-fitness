@@ -101,7 +101,8 @@ export function YouTubeDeck({
             <iframe
               src={embedSrc}
               title="YouTube Ride Video"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; web-share"
+              sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
               allowFullScreen
             />
           ) : (
@@ -176,7 +177,8 @@ export function YouTubeDeck({
           <iframe
             src={embedSrc}
             title="YouTube Workout Theater"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; web-share"
+            sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
             allowFullScreen
           />
         ) : (
