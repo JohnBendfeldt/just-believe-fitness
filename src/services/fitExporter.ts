@@ -598,12 +598,12 @@ export function parseTcxXmlToRide(xmlText: string, fallbackTitle = 'Converted In
   const hrArr = trackPoints.map((p) => p.heartRateBpm).filter((h) => h > 0);
 
   const avgWatts = Math.round(wattsArr.reduce((a, b) => a + b, 0) / wattsArr.length);
-  const maxWatts = Math.max(...wattsArr, 0);
+  const maxWatts = wattsArr.reduce((m, v) => (v > m ? v : m), 0);
   const normalizedWatts = computeNormalizedPower(wattsArr);
   const avgCadence = Math.round(cadArr.reduce((a, b) => a + b, 0) / cadArr.length);
-  const maxCadence = Math.max(...cadArr, 0);
+  const maxCadence = cadArr.reduce((m, v) => (v > m ? v : m), 0);
   const avgHr = hrArr.length ? Math.round(hrArr.reduce((a, b) => a + b, 0) / hrArr.length) : 0;
-  const maxHr = hrArr.length ? Math.max(...hrArr) : 0;
+  const maxHr = hrArr.reduce((m, v) => (v > m ? v : m), 0);
 
   const notes = activityEl ? getChildTextByLocalName(activityEl, 'Notes') ?? undefined : undefined;
   const cleanTitle = fallbackTitle.replace(/\.tcx$/i, '').trim() || 'Converted Indoor Ride';

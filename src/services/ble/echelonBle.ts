@@ -581,7 +581,7 @@ export function parseCpsMeasurement(
 ): { watts: number; cadenceRpm: number | null; nextSample: CrankSample | null } | null {
   if (view.byteLength < 4) return null;
   const flags = view.getUint16(0, true);
-  const watts = Math.max(0, view.getInt16(2, true));
+  const watts = Math.min(3000, Math.max(0, view.getInt16(2, true)));
   let offset = 4;
 
   // Bit 0: Pedal Power Balance (uint8)
@@ -647,21 +647,27 @@ export function parseFtmsTreadmillData(view: DataView): FtmsTreadmillParsed | nu
   const result: FtmsTreadmillParsed = {};
 
   // Bit 0 == 0: Instantaneous Speed (uint16, 0.01 km/h)
-  if ((flags & 0x0001) === 0 && offset + 2 <= view.byteLength) {
+  if ((flags & 0x0001) === 0) {
+    if (offset + 2 > view.byteLength) return result;
     const kmh = view.getUint16(offset, true) * 0.01;
     result.speedMps = kmh / 3.6;
     offset += 2;
   }
   // Bit 1: Average Speed (uint16, 0.01 km/h)
-  if (flags & 0x0002) offset += 2;
+  if (flags & 0x0002) {
+    if (offset + 2 > view.byteLength) return result;
+    offset += 2;
+  }
   // Bit 2: Total Distance (uint24, meters)
-  if (flags & 0x0004 && offset + 3 <= view.byteLength) {
+  if (flags & 0x0004) {
+    if (offset + 3 > view.byteLength) return result;
     result.totalDistanceMeters =
       view.getUint8(offset) | (view.getUint8(offset + 1) << 8) | (view.getUint8(offset + 2) << 16);
     offset += 3;
   }
   // Bit 3: Inclination (sint16, 0.1%) + Ramp Angle Setting (sint16, 0.1 deg)
-  if (flags & 0x0008 && offset + 4 <= view.byteLength) {
+  if (flags & 0x0008) {
+    if (offset + 4 > view.byteLength) return result;
     const rawIncline = view.getInt16(offset, true);
     if (rawIncline !== 0x7fff && rawIncline >= -500 && rawIncline <= 500) {
       result.inclinePct = Math.round(rawIncline) / 10;
@@ -669,15 +675,28 @@ export function parseFtmsTreadmillData(view: DataView): FtmsTreadmillParsed | nu
     offset += 4;
   }
   // Bit 4: Positive Elevation Gain (uint16) + Negative Elevation Gain (uint16)
-  if (flags & 0x0010) offset += 4;
+  if (flags & 0x0010) {
+    if (offset + 4 > view.byteLength) return result;
+    offset += 4;
+  }
   // Bit 5: Instantaneous Pace (uint8, 0.1 km/min per FTMS v1.0)
-  if (flags & 0x0020) offset += 1;
+  if (flags & 0x0020) {
+    if (offset + 1 > view.byteLength) return result;
+    offset += 1;
+  }
   // Bit 6: Average Pace (uint8, 0.1 km/min)
-  if (flags & 0x0040) offset += 1;
+  if (flags & 0x0040) {
+    if (offset + 1 > view.byteLength) return result;
+    offset += 1;
+  }
   // Bit 7: Expended Energy (Total uint16 + Per Hour uint16 + Per Minute uint8 = 5 bytes)
-  if (flags & 0x0080) offset += 5;
+  if (flags & 0x0080) {
+    if (offset + 5 > view.byteLength) return result;
+    offset += 5;
+  }
   // Bit 8: Heart Rate (uint8, bpm)
-  if (flags & 0x0100 && offset + 1 <= view.byteLength) {
+  if (flags & 0x0100) {
+    if (offset + 1 > view.byteLength) return result;
     const hr = view.getUint8(offset);
     if (hr > 30 && hr < 240) {
       result.heartRateBpm = hr;
@@ -685,15 +704,25 @@ export function parseFtmsTreadmillData(view: DataView): FtmsTreadmillParsed | nu
     offset += 1;
   }
   // Bit 9: Metabolic Equivalent (uint8)
-  if (flags & 0x0200) offset += 1;
+  if (flags & 0x0200) {
+    if (offset + 1 > view.byteLength) return result;
+    offset += 1;
+  }
   // Bit 10: Elapsed Time (uint16)
-  if (flags & 0x0400) offset += 2;
+  if (flags & 0x0400) {
+    if (offset + 2 > view.byteLength) return result;
+    offset += 2;
+  }
   // Bit 11: Remaining Time (uint16)
-  if (flags & 0x0800) offset += 2;
+  if (flags & 0x0800) {
+    if (offset + 2 > view.byteLength) return result;
+    offset += 2;
+  }
   // Bit 12: Force on Belt (sint16, N) + Power Output (sint16, W)
-  if (flags & 0x1000 && offset + 4 <= view.byteLength) {
+  if (flags & 0x1000) {
+    if (offset + 4 > view.byteLength) return result;
     const rawWatts = view.getInt16(offset + 2, true);
-    if (rawWatts >= 0 && rawWatts < 3000) {
+    if (rawWatts >= 0 && rawWatts <= 3000) {
       result.powerWatts = rawWatts;
     }
   }
@@ -723,34 +752,47 @@ export function parseFtmsRowerData(view: DataView): FtmsRowerParsed | null {
   const result: FtmsRowerParsed = {};
 
   // Bit 0 == 0: Stroke Rate (uint8, 0.5 strokes/min) + Stroke Count (uint16)
-  if ((flags & 0x0001) === 0 && offset + 3 <= view.byteLength) {
-    result.strokeRateSpm = Math.round(view.getUint8(offset) * 0.5);
+  if ((flags & 0x0001) === 0) {
+    if (offset + 3 > view.byteLength) return result;
+    result.strokeRateSpm = Math.min(250, Math.round(view.getUint8(offset) * 0.5));
     result.strokeCount = view.getUint16(offset + 1, true);
     offset += 3;
   }
   // Bit 1: Average Stroke Rate (uint8, 0.5 strokes/min)
-  if (flags & 0x0002) offset += 1;
+  if (flags & 0x0002) {
+    if (offset + 1 > view.byteLength) return result;
+    offset += 1;
+  }
   // Bit 2: Total Distance (uint24, meters)
-  if (flags & 0x0004 && offset + 3 <= view.byteLength) {
+  if (flags & 0x0004) {
+    if (offset + 3 > view.byteLength) return result;
     result.totalDistanceMeters =
       view.getUint8(offset) | (view.getUint8(offset + 1) << 8) | (view.getUint8(offset + 2) << 16);
     offset += 3;
   }
   // Bit 3: Instantaneous Pace (uint16, seconds per 500m)
-  if (flags & 0x0008 && offset + 2 <= view.byteLength) {
+  if (flags & 0x0008) {
+    if (offset + 2 > view.byteLength) return result;
     const rawPace = view.getUint16(offset, true);
     result.paceSecPer500m = rawPace > 0 && rawPace < 0xffff ? rawPace : 0;
     offset += 2;
   }
   // Bit 4: Average Pace (uint16, seconds per 500m)
-  if (flags & 0x0010) offset += 2;
+  if (flags & 0x0010) {
+    if (offset + 2 > view.byteLength) return result;
+    offset += 2;
+  }
   // Bit 5: Instantaneous Power (sint16, watts)
-  if (flags & 0x0020 && offset + 2 <= view.byteLength) {
-    result.powerWatts = Math.max(0, view.getInt16(offset, true));
+  if (flags & 0x0020) {
+    if (offset + 2 > view.byteLength) return result;
+    result.powerWatts = Math.min(3000, Math.max(0, view.getInt16(offset, true)));
     offset += 2;
   }
   // Bit 6: Average Power (sint16, watts)
-  if (flags & 0x0040) offset += 2;
+  if (flags & 0x0040) {
+    if (offset + 2 > view.byteLength) return result;
+    offset += 2;
+  }
   // Bit 7: Resistance Level (sint16 per FTMS v1.0; guard single-byte quirk if trailing)
   if (flags & 0x0080) {
     if (offset + 2 <= view.byteLength) {
@@ -759,12 +801,18 @@ export function parseFtmsRowerData(view: DataView): FtmsRowerParsed | null {
     } else if (offset + 1 <= view.byteLength) {
       result.resistanceLevel = view.getUint8(offset);
       offset += 1;
+    } else {
+      return result;
     }
   }
   // Bit 8: Expended Energy (Total uint16 + Per Hour uint16 + Per Minute uint8 = 5 bytes)
-  if (flags & 0x0100) offset += 5;
+  if (flags & 0x0100) {
+    if (offset + 5 > view.byteLength) return result;
+    offset += 5;
+  }
   // Bit 9: Heart Rate (uint8, bpm)
-  if (flags & 0x0200 && offset + 1 <= view.byteLength) {
+  if (flags & 0x0200) {
+    if (offset + 1 > view.byteLength) return result;
     const hr = view.getUint8(offset);
     if (hr > 30 && hr < 240) {
       result.heartRateBpm = hr;
@@ -772,11 +820,20 @@ export function parseFtmsRowerData(view: DataView): FtmsRowerParsed | null {
     offset += 1;
   }
   // Bit 10: Metabolic Equivalent (uint8)
-  if (flags & 0x0400) offset += 1;
+  if (flags & 0x0400) {
+    if (offset + 1 > view.byteLength) return result;
+    offset += 1;
+  }
   // Bit 11: Elapsed Time (uint16)
-  if (flags & 0x0800) offset += 2;
+  if (flags & 0x0800) {
+    if (offset + 2 > view.byteLength) return result;
+    offset += 2;
+  }
   // Bit 12: Remaining Time (uint16)
-  if (flags & 0x1000) offset += 2;
+  if (flags & 0x1000) {
+    if (offset + 2 > view.byteLength) return result;
+    offset += 2;
+  }
 
   return result;
 }
@@ -802,12 +859,13 @@ export function parseRscMeasurement(view: DataView): RscParsed | null {
 
   // Normalize single-foot stride rate (e.g. 85 strides/min) to total steps/min (170 spm),
   // while leaving dual-foot sensors that already transmit 150-200 spm untouched.
-  const cadenceSpm =
+  const rawNormalizedCadence =
     isRunning && rawCadence > 0 && rawCadence < 115
       ? rawCadence * 2
       : !isRunning && rawCadence > 0 && rawCadence < 75
         ? rawCadence * 2
         : rawCadence;
+  const cadenceSpm = Math.min(250, rawNormalizedCadence);
 
   let offset = 4;
   let strideLengthMeters: number | undefined;
@@ -1731,8 +1789,8 @@ export class EchelonBikeConnection {
     }
 
     // 4. Telemetry notification: 13 bytes [0xF0, 0xD1, ..., cadence at index 10, ...]
-    if (bytes.length === 13 && bytes[0] === 0xf0) {
-      this.cadenceRpm = bytes[10];
+    if (bytes.length === 13 && bytes[0] === 0xf0 && bytes[1] === 0xd1) {
+      this.cadenceRpm = Math.min(250, bytes[10]);
       this.lastPedalPacketAt = Date.now();
       this.callbacks.onReading({
         cadenceRpm: this.cadenceRpm,
@@ -1748,27 +1806,33 @@ export class EchelonBikeConnection {
 
     // Bit 0 = 0 means Instantaneous Speed is present (uint16, 0.01 km/h)
     if ((flags & 0x0001) === 0) {
+      if (offset + 2 > view.byteLength) return;
       offset += 2;
     }
     // Bit 1 = Average Speed present
     if (flags & 0x0002) {
+      if (offset + 2 > view.byteLength) return;
       offset += 2;
     }
     // Bit 2 = Instantaneous Cadence present (uint16, 0.5 rpm resolution)
-    if (flags & 0x0004 && offset + 2 <= view.byteLength) {
-      this.cadenceRpm = Math.round(view.getUint16(offset, true) * 0.5);
+    if (flags & 0x0004) {
+      if (offset + 2 > view.byteLength) return;
+      this.cadenceRpm = Math.min(250, Math.round(view.getUint16(offset, true) * 0.5));
       offset += 2;
     }
     // Bit 3 = Average Cadence
     if (flags & 0x0008) {
+      if (offset + 2 > view.byteLength) return;
       offset += 2;
     }
     // Bit 4 = Total Distance (uint24)
     if (flags & 0x0010) {
+      if (offset + 3 > view.byteLength) return;
       offset += 3;
     }
     // Bit 5 = Resistance Level (sint16; 1-32 on some bikes, 1-100 on IC4/C6/Keiser)
-    if (flags & 0x0020 && offset + 2 <= view.byteLength) {
+    if (flags & 0x0020) {
+      if (offset + 2 > view.byteLength) return;
       const rawRes = view.getInt16(offset, true);
       if (rawRes > 32) {
         this.maxResistance = 100;
@@ -1778,8 +1842,9 @@ export class EchelonBikeConnection {
     }
     // Bit 6 = Instantaneous Power (sint16)
     let directWatts: number | undefined;
-    if (flags & 0x0040 && offset + 2 <= view.byteLength) {
-      directWatts = Math.max(0, view.getInt16(offset, true));
+    if (flags & 0x0040) {
+      if (offset + 2 > view.byteLength) return;
+      directWatts = Math.min(3000, Math.max(0, view.getInt16(offset, true)));
     }
 
     this.lastPedalPacketAt = Date.now();

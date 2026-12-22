@@ -43,8 +43,8 @@ export function parseBleHeartRate(view: DataView): number {
   if (view.byteLength < 2) return 0;
   const flags = view.getUint8(0);
   const is16Bit = (flags & 0x01) !== 0;
-  if (is16Bit && view.byteLength >= 3) {
-    return view.getUint16(1, true);
+  if (is16Bit) {
+    return view.byteLength >= 3 ? view.getUint16(1, true) : 0;
   }
   return view.getUint8(1);
 }

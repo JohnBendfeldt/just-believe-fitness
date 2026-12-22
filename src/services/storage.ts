@@ -142,9 +142,9 @@ export function saveYouTubeState(lastUrl: string, presets: YouTubePreset[]): voi
 
 export function loadFitDevicePreset(): FitDevicePresetId {
   try {
-    const saved = localStorage.getItem(FIT_DEVICE_PRESET_STORAGE_KEY) as FitDevicePresetId | null;
-    if (saved && saved in FIT_DEVICE_PRESETS) {
-      return saved;
+    const saved = localStorage.getItem(FIT_DEVICE_PRESET_STORAGE_KEY);
+    if (saved && Object.hasOwn(FIT_DEVICE_PRESETS, saved)) {
+      return saved as FitDevicePresetId;
     }
   } catch {
     // Ignore storage access errors

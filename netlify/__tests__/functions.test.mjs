@@ -70,11 +70,21 @@ vi.mock('garminconnect-js', () => {
   };
 });
 
-import { handler as stravaHandler } from '../functions/strava-token.mjs';
-import { handler as garminHandler } from '../functions/garmin-sync.mjs';
+import {
+  __resetRateLimiterForTests as resetStravaRateLimiter,
+  handler as stravaHandler,
+} from '../functions/strava-token.mjs';
+import {
+  __resetRateLimiterForTests as resetGarminRateLimiter,
+  handler as garminHandler,
+} from '../functions/garmin-sync.mjs';
+
+const JSON_HEADERS = { 'content-type': 'application/json' };
 
 describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
   beforeEach(() => {
+    resetStravaRateLimiter();
+    resetGarminRateLimiter();
     vi.stubEnv('STRAVA_CLIENT_ID', '');
     vi.stubEnv('VITE_STRAVA_CLIENT_ID', '');
     vi.stubEnv('STRAVA_CLIENT_SECRET', '');
@@ -102,12 +112,14 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
 
     const missingCreds = await stravaHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({ grant_type: 'authorization_code', code: 'abc' }),
     });
     expect(missingCreds.statusCode).toBe(400);
 
     const badGrant = await stravaHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({ client_id: '123', client_secret: '456', grant_type: 'client_credentials' }),
     });
     expect(badGrant.statusCode).toBe(400);
@@ -120,6 +132,7 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
 
     const okPost = await stravaHandler({
       httpMethod: 'POST',
+      headers: { ...JSON_HEADERS, origin: 'https://jbfit.studio' },
       body: JSON.stringify({
         client_id: '123',
         client_secret: '456',
@@ -137,6 +150,7 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
 
     const mismatchedPersonal = await stravaHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({
         client_id: '55555',
         client_secret: '',
@@ -155,6 +169,7 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
     );
     const matchedServer = await stravaHandler({
       httpMethod: 'POST',
+      headers: { ...JSON_HEADERS, origin: 'https://deploy-preview-42--justbelievefitness.netlify.app' },
       body: JSON.stringify({
         client_id: '99999',
         client_secret: '',
@@ -166,28 +181,24 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
     expect(JSON.parse(matchedServer.body).access_token).toBe('srv-acc');
   });
 
-  it('garmin-sync: handles login, 2FA/MFA, import vs device TCX uploads, and title/notes updates statelessly', async () => {
+  it('garmin-sync: rejects removed login/mfa actions and handles import vs device TCX uploads, metadata updates, and token verification statelessly', async () => {
     const getResp = await garminHandler({ httpMethod: 'GET' });
     expect(getResp.statusCode).toBe(200);
 
     const badMethod = await garminHandler({ httpMethod: 'DELETE' });
     expect(badMethod.statusCode).toBe(405);
 
-    // 1. MFA challenge on login
-    mockState.loginResult = {
-      state: 'mfa_required',
-      mfaState: { session: 's1', mfaMethod: 'sms' },
-    };
-    const mfaResp = await garminHandler({
+    // 1. Removed password/MFA actions are rejected with 400
+    const loginResp = await garminHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({ action: 'login', email: 'sam@example.com', password: 'pw' }),
     });
-    expect(mfaResp.statusCode).toBe(200);
-    expect(JSON.parse(mfaResp.body).mfaRequired).toBe(true);
+    expect(loginResp.statusCode).toBe(400);
 
-    // 2. Complete MFA verification
-    const verifyResp = await garminHandler({
+    const mfaResp = await garminHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({
         action: 'mfa',
         mfaState: { session: 's1' },
@@ -195,12 +206,12 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
         email: 'sam@example.com',
       }),
     });
-    expect(verifyResp.statusCode).toBe(200);
-    expect(JSON.parse(verifyResp.body).athleteName).toBe('Sam Cyclist');
+    expect(mfaResp.statusCode).toBe(400);
 
-    // 3. Upload in 'import' mode (prevents duplicate Garmin->Strava forwarding) + sets title & description
+    // 2. Upload in 'import' mode (prevents duplicate Garmin->Strava forwarding) + sets title & description
     const uploadResp = await garminHandler({
       httpMethod: 'POST',
+      headers: { ...JSON_HEADERS, origin: 'capacitor://localhost' },
       body: JSON.stringify({
         action: 'upload',
         tokens: mockState.tokens,
@@ -221,9 +232,10 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
       mockState.calls.some((c) => c.method === 'setActivityDescription' && c.desc === 'Great burn!')
     ).toBe(true);
 
-    // 4. Update metadata on existing Garmin activity
+    // 3. Update metadata on existing Garmin activity
     const metaResp = await garminHandler({
       httpMethod: 'POST',
+      headers: { ...JSON_HEADERS, origin: 'http://localhost:5173' },
       body: JSON.stringify({
         action: 'update_meta',
         tokens: mockState.tokens,
@@ -234,15 +246,17 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
     });
     expect(metaResp.statusCode).toBe(200);
 
-    // 5. Verify pasted local session token JSON statelessly
+    // 4. Verify pasted local session token JSON statelessly
     const invalidTokenResp = await garminHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({ action: 'verify_tokens', tokens: '{not-valid-json' }),
     });
     expect(invalidTokenResp.statusCode).toBe(400);
 
     const verifyTokenResp = await garminHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({
         action: 'verify_tokens',
         tokens: JSON.stringify({ tokens: mockState.tokens }),
@@ -312,6 +326,7 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
 
     const resp = await garminHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({
         action: 'personal_api_sync',
         apiKey: 'GCDC_test_key_123',
@@ -444,6 +459,7 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
 
     const resp = await garminHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({
         action: 'personal_api_sync',
         apiKey: 'GCDC_real_personal_api_key',
@@ -530,6 +546,7 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
 
     const resp = await garminHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({ action: 'personal_api_sync', apiKey: 'GCDC_derived_key' }),
     });
 
@@ -693,6 +710,7 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
 
     const resp = await garminHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({ action: 'personal_api_sync', apiKey: 'GCDC_fit_fallback_key' }),
     });
 
@@ -708,21 +726,105 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
     });
   });
 
-  it('hardens serverless endpoints against malformed JSON, unsafe filenames, control characters, and invalid activity IDs', async () => {
-    const badStravaJson = await stravaHandler({ httpMethod: 'POST', body: '{bad-json' });
+  it('hardens serverless endpoints against malformed JSON, unsafe filenames, control characters, invalid IDs, untrusted origins, non-JSON types, oversized bodies, and rate limits', async () => {
+    // 415 Unsupported Media Type when Content-Type is missing or not application/json
+    const stravaNoCt = await stravaHandler({
+      httpMethod: 'POST',
+      body: JSON.stringify({ client_id: '123', client_secret: '456', grant_type: 'authorization_code', code: 'abc' }),
+    });
+    expect(stravaNoCt.statusCode).toBe(415);
+
+    const garminWrongCt = await garminHandler({
+      httpMethod: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: JSON.stringify({ action: 'verify_tokens', tokens: '{}' }),
+    });
+    expect(garminWrongCt.statusCode).toBe(415);
+
+    // 403 Forbidden on untrusted Origin or Sec-Fetch-Site: cross-site without Origin
+    const stravaBadOrigin = await stravaHandler({
+      httpMethod: 'POST',
+      headers: { ...JSON_HEADERS, origin: 'https://evil.example' },
+      body: JSON.stringify({ client_id: '123', client_secret: '456', grant_type: 'authorization_code', code: 'abc' }),
+    });
+    expect(stravaBadOrigin.statusCode).toBe(403);
+
+    const garminBadOrigin = await garminHandler({
+      httpMethod: 'POST',
+      headers: { ...JSON_HEADERS, origin: 'https://evil.example' },
+      body: JSON.stringify({ action: 'personal_api_sync', apiKey: 'GCDC_test_key_123' }),
+    });
+    expect(garminBadOrigin.statusCode).toBe(403);
+
+    const garminCrossSite = await garminHandler({
+      httpMethod: 'POST',
+      headers: { ...JSON_HEADERS, 'sec-fetch-site': 'cross-site' },
+      body: JSON.stringify({ action: 'personal_api_sync', apiKey: 'GCDC_test_key_123' }),
+    });
+    expect(garminCrossSite.statusCode).toBe(403);
+
+    // 413 Payload Too Large on oversized raw bodies
+    const stravaTooLarge = await stravaHandler({
+      httpMethod: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ pad: 'x'.repeat(9000) }),
+    });
+    expect(stravaTooLarge.statusCode).toBe(413);
+
+    const garminNonUploadTooLarge = await garminHandler({
+      httpMethod: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ action: 'personal_api_sync', apiKey: 'GCDC_test_key_123', pad: 'x'.repeat(70_000) }),
+    });
+    expect(garminNonUploadTooLarge.statusCode).toBe(413);
+
+    // 400 on missing Strava code / refresh_token and non-numeric client_id
+    const missingCode = await stravaHandler({
+      httpMethod: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ client_id: '123', client_secret: '456', grant_type: 'authorization_code', code: '  ' }),
+    });
+    expect(missingCode.statusCode).toBe(400);
+
+    const missingRefresh = await stravaHandler({
+      httpMethod: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ client_id: '123', client_secret: '456', grant_type: 'refresh_token' }),
+    });
+    expect(missingRefresh.statusCode).toBe(400);
+
+    const badClientId = await stravaHandler({
+      httpMethod: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ client_id: 'abc-not-numeric', client_secret: '456', grant_type: 'authorization_code', code: 'ok' }),
+    });
+    expect(badClientId.statusCode).toBe(400);
+
+    // Generic error message on unexpected upstream exception (does not leak internal details)
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('SENSITIVE_INTERNAL_STACK_DETAIL'));
+    const stravaErrResp = await stravaHandler({
+      httpMethod: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ client_id: '123', client_secret: '456', grant_type: 'authorization_code', code: 'ok' }),
+    });
+    expect(stravaErrResp.statusCode).toBe(500);
+    expect(stravaErrResp.body).not.toContain('SENSITIVE_INTERNAL_STACK_DETAIL');
+
+    const badStravaJson = await stravaHandler({ httpMethod: 'POST', headers: JSON_HEADERS, body: '{bad-json' });
     expect(badStravaJson.statusCode).toBe(400);
 
-    const nullStravaBody = await stravaHandler({ httpMethod: 'POST', body: 'null' });
+    const nullStravaBody = await stravaHandler({ httpMethod: 'POST', headers: JSON_HEADERS, body: 'null' });
     expect(nullStravaBody.statusCode).toBe(400);
 
-    const badGarminJson = await garminHandler({ httpMethod: 'POST', body: '{bad-json' });
+    const badGarminJson = await garminHandler({ httpMethod: 'POST', headers: JSON_HEADERS, body: '{bad-json' });
     expect(badGarminJson.statusCode).toBe(400);
 
-    const arrayGarminBody = await garminHandler({ httpMethod: 'POST', body: '[]' });
+    const arrayGarminBody = await garminHandler({ httpMethod: 'POST', headers: JSON_HEADERS, body: '[]' });
     expect(arrayGarminBody.statusCode).toBe(400);
 
     const badKeyResp = await garminHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({
         action: 'personal_api_sync',
         apiKey: 'bad\r\nX-Injected: 1',
@@ -730,8 +832,19 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
     });
     expect(badKeyResp.statusCode).toBe(400);
 
+    const shortKeyResp = await garminHandler({
+      httpMethod: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        action: 'personal_api_sync',
+        apiKey: 'short',
+      }),
+    });
+    expect(shortKeyResp.statusCode).toBe(400);
+
     const badTcxType = await garminHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({
         action: 'upload',
         tokens: mockState.tokens,
@@ -740,8 +853,33 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
     });
     expect(badTcxType.statusCode).toBe(400);
 
+    const overlongTitleResp = await garminHandler({
+      httpMethod: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        action: 'upload',
+        tokens: mockState.tokens,
+        tcxXml: '<TrainingCenterDatabase/>',
+        title: 'A'.repeat(201),
+      }),
+    });
+    expect(overlongTitleResp.statusCode).toBe(400);
+
+    const overlongDescResp = await garminHandler({
+      httpMethod: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        action: 'update_meta',
+        tokens: mockState.tokens,
+        activityId: 990011,
+        description: 'B'.repeat(4001),
+      }),
+    });
+    expect(overlongDescResp.statusCode).toBe(400);
+
     const unsafeFilenameResp = await garminHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({
         action: 'upload',
         tokens: mockState.tokens,
@@ -756,6 +894,7 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
 
     const badActivityIdResp = await garminHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({
         action: 'update_meta',
         tokens: mockState.tokens,
@@ -767,6 +906,7 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
 
     const negativeActivityIdResp = await garminHandler({
       httpMethod: 'POST',
+      headers: JSON_HEADERS,
       body: JSON.stringify({
         action: 'update_meta',
         tokens: mockState.tokens,
@@ -775,5 +915,23 @@ describe('Stateless Serverless Functions (strava-token & garmin-sync)', () => {
       }),
     });
     expect(negativeActivityIdResp.statusCode).toBe(400);
+
+    // 429 rate limiting keyed on x-nf-client-connection-ip
+    resetStravaRateLimiter();
+    for (let i = 0; i < 30; i += 1) {
+      const r = await stravaHandler({
+        httpMethod: 'POST',
+        headers: { ...JSON_HEADERS, 'x-nf-client-connection-ip': '203.0.113.42' },
+        body: JSON.stringify({ client_id: 'bad', client_secret: 'x', grant_type: 'authorization_code', code: 'c' }),
+      });
+      expect(r.statusCode).toBe(400);
+    }
+    const rateLimited = await stravaHandler({
+      httpMethod: 'POST',
+      headers: { ...JSON_HEADERS, 'x-nf-client-connection-ip': '203.0.113.42' },
+      body: JSON.stringify({ client_id: 'bad', client_secret: 'x', grant_type: 'authorization_code', code: 'c' }),
+    });
+    expect(rateLimited.statusCode).toBe(429);
+    expect(Number(rateLimited.headers['Retry-After'])).toBeGreaterThanOrEqual(1);
   });
 });

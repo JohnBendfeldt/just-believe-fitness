@@ -9,11 +9,107 @@ import {
 const PERSONAL_API_BASE = 'https://personal.connectapi.garmin.com';
 const MAX_FIT_ARCHIVE_BYTES = 5 * 1024 * 1024;
 const MAX_FIT_UNCOMPRESSED_BYTES = 15 * 1024 * 1024;
-const MAX_TCX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const MAX_TCX_UPLOAD_BYTES = 6 * 1024 * 1024;
+const MAX_RAW_BODY_BYTES = 6 * 1024 * 1024;
+const MAX_NON_UPLOAD_BODY_BYTES = 64 * 1024;
+const MAX_TITLE_LENGTH = 200;
+const MAX_DESCRIPTION_LENGTH = 4000;
 const UPSTREAM_TIMEOUT_MS = 15_000;
 const SAFE_TCX_FILENAME_RE = /^[a-zA-Z0-9._-]{1,120}\.tcx$/;
-const SAFE_API_KEY_RE = /^[!-~]+$/;
+const SAFE_API_KEY_RE = /^[!-~]{8,512}$/;
 const POSITIVE_ACTIVITY_ID_RE = /^[1-9]\d{0,19}$/;
+const ALLOWED_EXACT_ORIGINS = new Set([
+  'https://jbfit.studio',
+  'https://www.jbfit.studio',
+  'https://justbelievefitness.netlify.app',
+  'capacitor://localhost',
+]);
+const ALLOWED_NETLIFY_PREVIEW_ORIGIN_RE = /^https:\/\/[a-z0-9-]+--justbelievefitness\.netlify\.app$/i;
+const ALLOWED_LOCALHOST_ORIGIN_RE = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i;
+
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 30;
+const RATE_LIMIT_MAX_KEYS = 2048;
+const rateLimitBuckets = new Map();
+
+function getHeader(headers, targetName) {
+  if (!headers || typeof headers !== 'object') return '';
+  const lower = targetName.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === lower) {
+      return typeof v === 'string' ? v : Array.isArray(v) ? String(v[0] || '') : '';
+    }
+  }
+  return '';
+}
+
+function isAllowedOrigin(origin) {
+  const normalized = origin.trim();
+  if (!normalized) return false;
+  return (
+    ALLOWED_EXACT_ORIGINS.has(normalized) ||
+    ALLOWED_NETLIFY_PREVIEW_ORIGIN_RE.test(normalized) ||
+    ALLOWED_LOCALHOST_ORIGIN_RE.test(normalized)
+  );
+}
+
+function isRequestOriginAllowed(headers) {
+  const origin = getHeader(headers, 'origin').trim();
+  if (origin) {
+    return isAllowedOrigin(origin);
+  }
+  const secFetchSite = getHeader(headers, 'sec-fetch-site').trim().toLowerCase();
+  if (secFetchSite === 'cross-site') {
+    return false;
+  }
+  return true;
+}
+
+function isJsonContentType(headers) {
+  const contentType = getHeader(headers, 'content-type').trim();
+  if (!contentType) return false;
+  return contentType.split(';')[0].trim().toLowerCase() === 'application/json';
+}
+
+function checkRateLimit(headers) {
+  const clientIp = getHeader(headers, 'x-nf-client-connection-ip').trim();
+  if (!clientIp) return { allowed: true, retryAfterSec: 0 };
+
+  const now = Date.now();
+  const windowStart = now - RATE_LIMIT_WINDOW_MS;
+
+  if (!rateLimitBuckets.has(clientIp) && rateLimitBuckets.size >= RATE_LIMIT_MAX_KEYS) {
+    for (const [ip, timestamps] of rateLimitBuckets) {
+      const recent = timestamps.filter((t) => t > windowStart);
+      if (recent.length === 0) {
+        rateLimitBuckets.delete(ip);
+      } else {
+        rateLimitBuckets.set(ip, recent);
+      }
+      if (rateLimitBuckets.size < RATE_LIMIT_MAX_KEYS) break;
+    }
+    if (rateLimitBuckets.size >= RATE_LIMIT_MAX_KEYS) {
+      const oldestKey = rateLimitBuckets.keys().next().value;
+      if (oldestKey !== undefined) rateLimitBuckets.delete(oldestKey);
+    }
+  }
+
+  const prev = rateLimitBuckets.get(clientIp) || [];
+  const recent = prev.filter((t) => t > windowStart);
+  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
+    rateLimitBuckets.set(clientIp, recent);
+    const retryAfterSec = Math.max(1, Math.ceil((recent[0] + RATE_LIMIT_WINDOW_MS - now) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+
+  recent.push(now);
+  rateLimitBuckets.set(clientIp, recent);
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+export function __resetRateLimiterForTests() {
+  rateLimitBuckets.clear();
+}
 
 function parseJsonObjectBody(rawBody) {
   try {
@@ -52,13 +148,14 @@ function sanitizeTcxFilename(filename) {
   return `jbf-ride-${Date.now()}.tcx`;
 }
 
-function jsonResponse(statusCode, payload) {
+function jsonResponse(statusCode, payload, extraHeaders = {}) {
   return {
     statusCode,
     headers: {
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
+      ...extraHeaders,
     },
     body: JSON.stringify(payload),
   };
@@ -182,6 +279,27 @@ async function fetchPersonalApiBinary(path, bearerToken) {
   const contentLength = Number(resp.headers?.get?.('content-length'));
   if (Number.isFinite(contentLength) && contentLength > MAX_FIT_ARCHIVE_BYTES) {
     return null;
+  }
+  if (resp.body && typeof resp.body.getReader === 'function') {
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+        totalBytes += value.byteLength;
+        if (totalBytes > MAX_FIT_ARCHIVE_BYTES) {
+          await reader.cancel().catch(() => {});
+          return null;
+        }
+        chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return totalBytes > 0 ? Buffer.concat(chunks, totalBytes) : null;
   }
   const ab = await resp.arrayBuffer();
   if (!ab || ab.byteLength === 0 || ab.byteLength > MAX_FIT_ARCHIVE_BYTES) {
@@ -840,7 +958,30 @@ export async function handler(event) {
     return jsonResponse(405, { error: 'Method Not Allowed' });
   }
 
-  const payload = parseJsonObjectBody(event.body);
+  if (!isRequestOriginAllowed(event.headers)) {
+    return jsonResponse(403, { error: 'Origin not allowed.' });
+  }
+
+  if (!isJsonContentType(event.headers)) {
+    return jsonResponse(415, { error: 'Content-Type must be application/json.' });
+  }
+
+  const rate = checkRateLimit(event.headers);
+  if (!rate.allowed) {
+    return jsonResponse(
+      429,
+      { error: 'Too many requests. Please wait a moment and try again.' },
+      { 'Retry-After': String(rate.retryAfterSec) }
+    );
+  }
+
+  const rawBody = typeof event.body === 'string' ? event.body : '';
+  const rawBodyBytes = Buffer.byteLength(rawBody, 'utf8');
+  if (rawBodyBytes > MAX_RAW_BODY_BYTES) {
+    return jsonResponse(413, { error: 'Request body exceeds maximum allowed size.' });
+  }
+
+  const payload = parseJsonObjectBody(rawBody);
   if (!payload) {
     return jsonResponse(400, { error: 'Invalid JSON request body.' });
   }
@@ -848,73 +989,8 @@ export async function handler(event) {
   try {
     const action = payload.action;
 
-    if (action === 'login') {
-      const email = (payload.email || '').trim();
-      const password = payload.password || '';
-
-      if (!email || !password) {
-        return jsonResponse(400, {
-          error: 'Enter your Garmin Connect email and password to sign in.',
-        });
-      }
-
-      const { getCurrent, store } = createMemoryBackedStore(null);
-      const client = new GarminClient({ tokenStore: store });
-      const loginResult = await client.login(email, password);
-
-      if (loginResult && loginResult.state === 'mfa_required') {
-        return jsonResponse(200, {
-          ok: true,
-          mfaRequired: true,
-          mfaMethod: loginResult.mfaState?.mfaMethod || 'code',
-          mfaState: loginResult.mfaState,
-        });
-      }
-
-      const garmin = new Garmin(client);
-      let athleteName = email;
-      try {
-        const full = await garmin.fullName();
-        if (full) athleteName = full;
-      } catch {
-        // Optional profile lookup
-      }
-
-      return jsonResponse(200, {
-        ok: true,
-        connected: true,
-        athleteName,
-        tokens: getCurrent() || client.getTokens(),
-      });
-    }
-
-    if (action === 'mfa') {
-      const { mfaState, code, email } = payload;
-      if (!mfaState || !code) {
-        return jsonResponse(400, {
-          error: 'Missing Garmin verification code or session state.',
-        });
-      }
-
-      const { getCurrent, store } = createMemoryBackedStore(null);
-      const client = new GarminClient({ tokenStore: store, loginDelayMs: 0 });
-      await client.resumeLogin(mfaState, String(code).trim());
-
-      const garmin = new Garmin(client);
-      let athleteName = email || 'Garmin Athlete';
-      try {
-        const full = await garmin.fullName();
-        if (full) athleteName = full;
-      } catch {
-        // Optional profile lookup
-      }
-
-      return jsonResponse(200, {
-        ok: true,
-        connected: true,
-        athleteName,
-        tokens: getCurrent() || client.getTokens(),
-      });
+    if (action !== 'upload' && rawBodyBytes > MAX_NON_UPLOAD_BODY_BYTES) {
+      return jsonResponse(413, { error: 'Request body exceeds maximum allowed size.' });
     }
 
     if (action === 'verify_tokens') {
@@ -1212,6 +1288,16 @@ export async function handler(event) {
       if (Buffer.byteLength(tcxXml, 'utf8') > MAX_TCX_UPLOAD_BYTES) {
         return jsonResponse(413, { error: 'TCX workout payload exceeds maximum allowed size.' });
       }
+      if (title !== undefined && title !== null && (typeof title !== 'string' || title.length > MAX_TITLE_LENGTH)) {
+        return jsonResponse(400, { error: 'Workout title must be 200 characters or fewer.' });
+      }
+      if (
+        description !== undefined &&
+        description !== null &&
+        (typeof description !== 'string' || description.length > MAX_DESCRIPTION_LENGTH)
+      ) {
+        return jsonResponse(400, { error: 'Workout description must be 4000 characters or fewer.' });
+      }
 
       const { getCurrent, store } = createMemoryBackedStore(tokens || null);
       const client = new GarminClient({ tokenStore: store, loginDelayMs: 0 });
@@ -1264,14 +1350,14 @@ export async function handler(event) {
       if (activityId) {
         if (title) {
           try {
-            await garmin.setActivityName(activityId, String(title));
+            await garmin.setActivityName(activityId, title);
           } catch {
             // Non-fatal if Garmin is still indexing metadata
           }
         }
         if (description) {
           try {
-            await garmin.setActivityDescription(activityId, String(description));
+            await garmin.setActivityDescription(activityId, description);
           } catch {
             // Non-fatal if Garmin is still indexing metadata
           }
@@ -1291,15 +1377,25 @@ export async function handler(event) {
       if (!validActivityId) {
         return jsonResponse(400, { error: 'Missing or invalid Garmin activityId.' });
       }
+      if (title !== undefined && title !== null && (typeof title !== 'string' || title.length > MAX_TITLE_LENGTH)) {
+        return jsonResponse(400, { error: 'Workout title must be 200 characters or fewer.' });
+      }
+      if (
+        description !== undefined &&
+        description !== null &&
+        (typeof description !== 'string' || description.length > MAX_DESCRIPTION_LENGTH)
+      ) {
+        return jsonResponse(400, { error: 'Workout description must be 4000 characters or fewer.' });
+      }
       const { getCurrent, store } = createMemoryBackedStore(tokens || null);
       const client = new GarminClient({ tokenStore: store, loginDelayMs: 0 });
       if (!(await client.loadTokens())) {
         return jsonResponse(401, { error: 'Garmin session expired. Please reconnect Garmin.' });
       }
       const garmin = new Garmin(client);
-      if (title) await garmin.setActivityName(validActivityId, String(title));
-      if (description !== undefined) {
-        await garmin.setActivityDescription(validActivityId, String(description));
+      if (title) await garmin.setActivityName(validActivityId, title);
+      if (description !== undefined && description !== null) {
+        await garmin.setActivityDescription(validActivityId, description);
       }
       return jsonResponse(200, {
         ok: true,
@@ -1307,11 +1403,11 @@ export async function handler(event) {
       });
     }
 
-    return jsonResponse(400, { error: `Unknown Garmin action: ${String(action)}` });
+    return jsonResponse(400, { error: 'Unsupported Garmin action.' });
   } catch (err) {
     if (err instanceof GarminAuthError) {
       return jsonResponse(401, {
-        error: `Garmin authentication failed: ${err.message}`,
+        error: 'Garmin authentication failed. Verify your Garmin session token and try again.',
       });
     }
     if (err instanceof GarminRateLimitError) {
@@ -1321,7 +1417,7 @@ export async function handler(event) {
       });
     }
     return jsonResponse(500, {
-      error: err instanceof Error ? err.message : 'Garmin Connect sync failed.',
+      error: 'Garmin Connect sync failed.',
     });
   }
 }
