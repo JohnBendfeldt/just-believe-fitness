@@ -1,5 +1,8 @@
 # Just Believe Fitness
 
+[![CI & Security Verification](https://github.com/JohnBendfeldt/just-believe-fitness/actions/workflows/ci.yml/badge.svg)](https://github.com/JohnBendfeldt/just-believe-fitness/actions/workflows/ci.yml)
+[![CodeQL Security Analysis](https://github.com/JohnBendfeldt/just-believe-fitness/actions/workflows/codeql.yml/badge.svg)](https://github.com/JohnBendfeldt/just-believe-fitness/actions/workflows/codeql.yml)
+
 **Live studio:** [jbfit.studio](https://jbfit.studio) · **Built by:** [John Bendfeldt](https://johnbendfeldt.com/) · **Contact:** [dev@jbfit.studio](mailto:dev@jbfit.studio)
 
 A **100% local-first, privacy-first** 5-zone indoor cycling, running, and rowing studio that connects **directly** over Bluetooth to **any Echelon stationary bike**, **standard FTMS bikes & trainers**, **FTMS treadmills**, **BLE running footpods**, **FTMS indoor rowers** (Concept2 PM5, WaterRower, etc.), **power pedals**, or **BLE cadence sensors**, plus **any Bluetooth heart rate monitor** — with **zero accounts, zero paywalls, and zero middleman bridge apps**.
@@ -90,11 +93,13 @@ This project is open source — **take the code, edit it for your own setup, or 
 ```bash
 npm install
 npm run dev          # Vite dev server + local /api/garmin-sync and /api/strava-token proxy
-npm run verify       # Vitest suite + oxlint + tsc -b + Vite build + Chromium visual layout geometry audit
+npm run verify       # Vitest + oxlint + tsc -b + Vite build + SEO/security/bundle audit + Chromium visual/a11y audit
+npm run test:audit   # Fast standalone SEO, CSP/security header, CSS token & bundle budget check (after build)
 ```
 
 Additional scripts & guides:
 
+- **Security & Automated Guardrails:** See [`SECURITY.md`](SECURITY.md) (Dependabot, CodeQL, Gitleaks, weekly dependency issue tracking, and CSP/header checks).
 - **Optional Self-Hosting Env Vars:** Copy `.env.example` if deploying to Netlify and optionally hosting your own Strava OAuth credentials server-side (`STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET`).
 - **Garmin Residential Session Token Helper:** `npm run garmin:token`
 - **iOS Native Wrapper (Capacitor 8 + CoreBluetooth):** `npm run ios:sync` and `npm run ios:open` — see [`docs/IOS_APP_STORE_RELEASE.md`](docs/IOS_APP_STORE_RELEASE.md)

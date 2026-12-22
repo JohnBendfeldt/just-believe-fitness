@@ -30,6 +30,9 @@ const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const SCREENSHOT_DIR = process.env.SAVE_VISUAL_SCREENSHOTS
   ? path.resolve(process.env.SAVE_VISUAL_SCREENSHOTS)
   : null;
+const FAILURE_SCREENSHOT_DIR = process.env.FAILURE_SCREENSHOT_DIR
+  ? path.resolve(process.env.FAILURE_SCREENSHOT_DIR)
+  : null;
 
 const VIEWPORTS = [
   { name: 'desktop', width: 1440, height: 900 },
@@ -384,6 +387,40 @@ async function auditLayout(page, label, opts = {}) {
       }
     }
 
+    // 10. Live accessibility invariant (every visible interactive control, meter & dialog has accessible name)
+    for (const el of document.querySelectorAll(
+      'button, a, select, input, textarea, [role="meter"], [role="dialog"]'
+    )) {
+      if (!isVisible(el)) continue;
+      const tag = el.tagName.toLowerCase();
+      const role = el.getAttribute('role') || '';
+      const hasName = Boolean(
+        el.getAttribute('aria-label')?.trim() ||
+          el.getAttribute('aria-labelledby')?.trim() ||
+          (el.id && document.querySelector(`label[for="${el.id}"]`)) ||
+          el.closest('label')
+      );
+      const text = (el.textContent || '').trim();
+      const ident = el.id ? `#${el.id}` : el.className ? `.${String(el.className).trim().split(/\s+/)[0]}` : tag;
+
+      if (role === 'dialog' && !hasName) {
+        errors.push(`a11y: open dialog (${ident}) missing aria-label or aria-labelledby`);
+      } else if (role === 'meter') {
+        if (!hasName) {
+          errors.push(`a11y: meter (${ident}) missing accessible name`);
+        }
+        if (el.getAttribute('aria-valuemin') === null || el.getAttribute('aria-valuemax') === null) {
+          errors.push(`a11y: meter (${ident}) missing aria-valuemin or aria-valuemax`);
+        }
+      } else if (tag === 'select' || tag === 'input' || tag === 'textarea') {
+        if (!hasName) {
+          errors.push(`a11y: form control ${tag} (${ident}) missing label or aria-label`);
+        }
+      } else if ((tag === 'button' || tag === 'a') && !text && !hasName) {
+        errors.push(`a11y: icon-only ${tag} (${ident}) missing aria-label`);
+      }
+    }
+
     return {
       errors,
       visualMainTileOrder,
@@ -395,6 +432,14 @@ async function auditLayout(page, label, opts = {}) {
   }, opts);
 
   if (report.errors.length > 0) {
+    if (FAILURE_SCREENSHOT_DIR) {
+      fs.mkdirSync(FAILURE_SCREENSHOT_DIR, { recursive: true });
+      const slug = label.replace(/[^a-z0-9_-]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
+      await page.screenshot({
+        path: path.join(FAILURE_SCREENSHOT_DIR, `fail-${slug}.png`),
+        fullPage: true,
+      });
+    }
     throw new Error(`[Visual Audit Failed: ${label}]\n  - ${report.errors.join('\n  - ')}`);
   }
 
@@ -456,6 +501,27 @@ async function seedLayoutAndReload(page, url, prefs, extra = {}) {
   await page.waitForSelector('.metrics-grid > [data-tile-id]');
 }
 
+function attachErrorListeners(targetPage, pageErrors, consoleErrors) {
+  targetPage.on('pageerror', (err) => pageErrors.push(err.message));
+  targetPage.on('console', (msg) => {
+    if (msg.type() !== 'error') return;
+    const text = msg.text();
+    const locUrl = msg.location()?.url || '';
+    const isExternalMediaError =
+      /(youtube\.com|youtube-nocookie\.com|ytimg\.com|doubleclick\.net|googlevideo\.com|google\.com|gstatic\.com)/i.test(
+        `${text} ${locUrl}`
+      );
+    if (isExternalMediaError) return;
+    if (
+      /net::ERR_(ABORTED|NAME_NOT_RESOLVED|INTERNET_DISCONNECTED|BLOCKED_BY_CLIENT|CONNECTION_REFUSED)/i.test(text) &&
+      !locUrl.startsWith('http://127.0.0.1')
+    ) {
+      return;
+    }
+    consoleErrors.push(locUrl ? `${text} (${locUrl})` : text);
+  });
+}
+
 async function run() {
   if (!fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
     throw new Error('dist/index.html not found — run `npm run build` before `npm run test:visual`.');
@@ -476,7 +542,8 @@ async function run() {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
     const pageErrors = [];
-    page.on('pageerror', (err) => pageErrors.push(err.message));
+    const consoleErrors = [];
+    attachErrorListeners(page, pageErrors, consoleErrors);
 
     const SCENARIOS = [
       {
@@ -749,7 +816,7 @@ async function run() {
       }
     });
     const noBlePage = await noBleContext.newPage();
-    noBlePage.on('pageerror', (err) => pageErrors.push(err.message));
+    attachErrorListeners(noBlePage, pageErrors, consoleErrors);
     try {
       await noBlePage.goto(url, { waitUntil: 'networkidle' });
       await noBlePage.waitForSelector('#ble-compat-badge');
@@ -772,14 +839,50 @@ async function run() {
       await noBleContext.close();
     }
 
+    // 8. Audit core modals open cleanly, lock body scroll, pass layout/a11y invariants,
+    //    and dismiss cleanly via the Escape key (restoring body scroll).
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await seedLayoutAndReload(page, url, null);
+    const MODAL_CASES = [
+      { name: 'athlete-modal', trigger: '#athlete-stats-chip', modal: '#athlete-profile-modal' },
+      { name: 'sensors-modal', trigger: '#open-sensors-btn', modal: '#device-connection-modal' },
+      { name: 'history-modal', trigger: '#open-history-btn', modal: '#history-strava-modal' },
+      { name: 'privacy-modal', trigger: '#open-privacy-btn', modal: '#legal-privacy-modal' },
+    ];
+    for (const mc of MODAL_CASES) {
+      await page.click(mc.trigger);
+      await page.waitForSelector(mc.modal);
+      const lockedOverflow = await page.evaluate(() => document.body.style.overflow);
+      assert.equal(
+        lockedOverflow,
+        'hidden',
+        `${mc.name}: expected body scroll lock (overflow: hidden) while modal is open`
+      );
+      await auditLayout(page, `${mc.name} @ desktop`, { skipMainGrid: true });
+      passedChecks++;
+      await page.keyboard.press('Escape');
+      await page.waitForSelector(mc.modal, { state: 'detached' });
+      const restoredOverflow = await page.evaluate(() => document.body.style.overflow);
+      assert.equal(
+        restoredOverflow,
+        '',
+        `${mc.name}: expected body overflow to clear after pressing Escape`
+      );
+    }
+
     assert.equal(
       pageErrors.length,
       0,
       `Uncaught browser runtime errors occurred:\n${pageErrors.join('\n')}`
     );
+    assert.equal(
+      consoleErrors.length,
+      0,
+      `Unexpected browser console.error messages occurred:\n${consoleErrors.join('\n')}`
+    );
 
     console.log(
-      `✓ Visual & Layout Geometry Suite passed (${passedChecks} viewport/layout audits, 0 overlaps, 0 overflows, 0 orphan gaps, 0 runtime errors)`
+      `✓ Visual, Accessibility & Layout Geometry Suite passed (${passedChecks} viewport/modal audits, 0 overlaps, 0 overflows, 0 orphan gaps, 0 a11y errors, 0 runtime/console errors)`
     );
   } finally {
     if (browser) await browser.close();
