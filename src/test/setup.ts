@@ -97,12 +97,10 @@ HTMLCanvasElement.prototype.toBlob = function toBlobPatched(
   callback(blob);
 };
 
-if (typeof URL.createObjectURL !== 'function') {
-  URL.createObjectURL = () => 'blob:jbf-test-object-url';
-}
-if (typeof URL.revokeObjectURL !== 'function') {
-  URL.revokeObjectURL = () => {};
-}
+// Stub object URL helpers unconditionally in jsdom to avoid Vitest 5.1.x + jsdom 31.3+
+// throwing when attempting to read bytes from a jsdom Blob.
+URL.createObjectURL = () => 'blob:jbf-test-object-url';
+URL.revokeObjectURL = () => {};
 
 // Stub HTMLMediaElement playback in jsdom so pre-rendered Coach MP3 cues never log unimplemented warnings
 if (typeof HTMLMediaElement !== 'undefined') {
